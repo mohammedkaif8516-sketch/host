@@ -63,13 +63,21 @@ export function createGameController(store, { onToast, onPowerFX }) {
         // Remove current from front of queue
         st.prologue.queue = st.prologue.queue.filter((id, idx) => !(idx === 0 && id === appId));
 
-        if (st.prologue.acceptedCount >= 4) {
+        // NEXT_UNRENTED_FALLBACK: Never stall if queue has an invalid ID
+        const targetCount = Math.min(4, st.tenants.length);
+        const remaining = st.tenants.filter((t) => !t.rented).map((t) => t.id);
+        st.prologue.queue = st.prologue.queue.filter((id) => remaining.includes(id));
+        if (st.prologue.queue.length === 0 && remaining.length > 0) {
+          st.prologue.queue = [...remaining];
+        }
+
+        if (st.prologue.acceptedCount >= targetCount || remaining.length === 0) {
           st.phase = 'transition';
           st.prologue.currentApplicantId = null;
           st.prologue.transitionTimer = 4.6;
           audio.playChime('night');
         } else {
-          st.prologue.currentApplicantId = st.prologue.queue[0] || null;
+          st.prologue.currentApplicantId = st.prologue.queue[0] || remaining[0] || null;
           st.prologue.applicantZ = 16.2;
           st.prologue.applicantState = 'walking';
         }

@@ -13,7 +13,7 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x0d1730, 0.022);
 
-  const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 100);
 
   // Moonlit ambient + directional moonlight
   const hemi = new THREE.HemisphereLight(0x7aa2f7, 0x1b2038, 0.85);
@@ -301,7 +301,8 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
   auraGroup.visible = false;
 
   ghostAvatar.add(pTorso, pCollar, pHead, pHair, pLegL, pLegR, pArmL, pArmR, auraGroup);
-  ghostAvatar.position.set(0, 0, 18.2);
+  ghostAvatar.scale.setScalar(0.62);
+  ghostAvatar.position.set(0, 0, 4.2);
   scene.add(ghostAvatar);
   let lastPlayerPos = new THREE.Vector3(0, 0, 18.2);
 
@@ -591,10 +592,26 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
 
     animClock += dt;
 
+    // AUTO_OPEN_DOORS_NEAR_PLAYER: Swing nearby doors/gates open automatically for smooth navigation
+    if (builtWorld.doors) {
+      const gp = camCtrl.getGhostState().pos;
+      builtWorld.doors.forEach((d) => {
+        if (!d.open && d.pivot) {
+          const dx = gp.x - d.pivot.position.x;
+          const dy = gp.y - (d.pivot.position.y + 1.0);
+          const dz = gp.z - d.pivot.position.z;
+          if (Math.abs(dy) < 1.8 && Math.hypot(dx, dz) < 1.9) {
+            d.open = true;
+          }
+        }
+      });
+    }
+
     // Update interactive doors/drawers/taps/TVs, Camera, Ghost Avatar & Minimap
     builtWorld.updateInteractables?.(dt);
     const camMode = state.cameraMode || 'pov';
     if (builtWorld.ceilingsGroup) builtWorld.ceilingsGroup.visible = camMode !== 'dollhouse';
+    camCtrl.setFlightEnabled?.(state.phase !== 'prologue');
     camCtrl.setMode(camMode);
     camCtrl.update(dt);
 
@@ -621,7 +638,7 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     ghostAvatar.visible = camMode === 'third';
     ghostAvatar.position.set(
       gState.pos.x,
-      gState.pos.y - 1.55 + (isGhostForm ? Math.sin(animClock * 2.8) * 0.08 : 0),
+      gState.pos.y - 1.15 + (isGhostForm ? Math.sin(animClock * 2.8) * 0.08 : 0),
       gState.pos.z
     );
     ghostAvatar.rotation.y = gState.yaw + Math.PI;

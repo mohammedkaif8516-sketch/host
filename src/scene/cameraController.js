@@ -1,14 +1,15 @@
-// STAGE2B_ROAM_360_CAMERA
+// SMALL_CHAR_EASY_NAV_V3
 import * as THREE from 'three';
 
 export function createCameraController(camera, domElement, onTap) {
   let mode = 'pov'; // 'pov' | 'third' | 'dollhouse'
   let colliders = [];
+  let allowFlight = false;
 
-  // Ghost world position (starts outside Front Gate facing the Mansion)
-  const ghostPos = new THREE.Vector3(0, 1.65, 18.2);
-  let yaw = 0;
-  let pitch = -0.05;
+  // Start inside Grand Hotel Lobby facing the Front Entrance
+  const ghostPos = new THREE.Vector3(0, 1.15, 4.2);
+  let yaw = Math.PI;
+  let pitch = -0.04;
   let bobClock = 0;
 
   // 360° Dollhouse Orbit Map state
@@ -25,33 +26,64 @@ export function createCameraController(camera, domElement, onTap) {
   let prevMid = null;
   let prevPinchDist = null;
 
-  function resolveCollisions(pos, radius = 0.34) {
-    for (let i = 0; i < colliders.length; i++) {
-      const c = colliders[i];
-      if (c.active === false) continue;
-      if (pos.y < c.minY - 0.2 || pos.y > c.maxY + 0.2) continue;
-      const cx = Math.max(c.minX, Math.min(pos.x, c.maxX));
-      const cz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
-      const dx = pos.x - cx;
-      const dz = pos.z - cz;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < radius * radius) {
-        const dist = Math.sqrt(distSq) || 0.0001;
-        const push = radius - dist;
-        pos.x += (dx / dist) * push;
-        pos.z += (dz / dist) * push;
+  // SOLID_WALL_SUBSTEP_COLLISION: Multi-pass AABB + sub-stepped movement prevents all wall/corner clipping
+  function resolveCollisions(pos, radius = 0.3) {
+    const bodyMinY = pos.y - 0.9;
+    const bodyMaxY = pos.y + 0.3;
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (c.active === false) continue;
+        if (bodyMaxY < c.minY || bodyMinY > c.maxY) continue;
+        const cx = Math.max(c.minX, Math.min(pos.x, c.maxX));
+        const cz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < radius * radius) {
+          if (distSq < 1e-8) {
+            // Center is inside box: push out along nearest horizontal face
+            const penLeft = Math.abs(pos.x - c.minX);
+            const penRight = Math.abs(c.maxX - pos.x);
+            const penBack = Math.abs(pos.z - c.minZ);
+            const penFront = Math.abs(c.maxZ - pos.z);
+            const m = Math.min(penLeft, penRight, penBack, penFront);
+            if (m === penLeft) pos.x = c.minX - radius;
+            else if (m === penRight) pos.x = c.maxX + radius;
+            else if (m === penBack) pos.z = c.minZ - radius;
+            else pos.z = c.maxZ + radius;
+          } else {
+            const dist = Math.sqrt(distSq);
+            const push = radius - dist;
+            pos.x += (dx / dist) * push;
+            pos.z += (dz / dist) * push;
+          }
+        }
       }
     }
   }
 
+  function moveWithCollisions(dx, dy, dz) {
+    const total = Math.hypot(dx, dy, dz);
+    const steps = Math.max(1, Math.ceil(total / 0.1));
+    const sx = dx / steps;
+    const sy = dy / steps;
+    const sz = dz / steps;
+    for (let s = 0; s < steps; s++) {
+      ghostPos.x += sx;
+      ghostPos.y += sy;
+      ghostPos.z += sz;
+      resolveCollisions(ghostPos);
+    }
+  }
+
   function applyCamera() {
-    // Wide 360° estate bounds (front, sides, back balconies & roof)
     ghostPos.x = THREE.MathUtils.clamp(ghostPos.x, -28, 36);
     ghostPos.y = THREE.MathUtils.clamp(ghostPos.y, 0.85, 18.0);
     ghostPos.z = THREE.MathUtils.clamp(ghostPos.z, -22, 28);
     pitch = THREE.MathUtils.clamp(pitch, -1.48, 1.48);
 
-    const bob = Math.sin(bobClock * 2.6) * 0.04;
+    const bob = allowFlight ? Math.sin(bobClock * 2.6) * 0.04 : 0;
 
     if (mode === 'pov') {
       camera.position.set(ghostPos.x, ghostPos.y + bob, ghostPos.z);
@@ -63,26 +95,31 @@ export function createCameraController(camera, domElement, onTap) {
     }
 
     if (mode === 'third') {
-      const cosP = Math.cos(pitch * 0.55);
-      const back = new THREE.Vector3(Math.sin(yaw) * cosP, -Math.sin(pitch * 0.55), Math.cos(yaw) * cosP);
-      let armDist = 2.7;
+      const camPitch = THREE.MathUtils.clamp(pitch, -0.45, 0.55);
+      const back = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      let armDist = 3.0;
       const testPos = new THREE.Vector3();
-      for (let step = 0.4; step <= 2.7; step += 0.25) {
-        testPos.set(ghostPos.x + back.x * step, ghostPos.y + 0.5 + back.y * step, ghostPos.z + back.z * step);
+      for (let step = 0.5; step <= 3.0; step += 0.25) {
+        testPos.set(
+          ghostPos.x + back.x * step + right.x * 0.32,
+          ghostPos.y + 0.55,
+          ghostPos.z + back.z * step + right.z * 0.32
+        );
         const bx = testPos.x;
         const bz = testPos.z;
-        resolveCollisions(testPos, 0.24);
+        resolveCollisions(testPos, 0.22);
         if (Math.hypot(testPos.x - bx, testPos.z - bz) > 0.02) {
-          armDist = Math.max(0.55, step - 0.25);
+          armDist = Math.max(0.75, step - 0.25);
           break;
         }
       }
       camera.position.set(
-        ghostPos.x + back.x * armDist,
-        Math.max(0.5, ghostPos.y + 0.5 + back.y * armDist + bob),
-        ghostPos.z + back.z * armDist
+        ghostPos.x + back.x * armDist + right.x * 0.32,
+        Math.max(0.85, ghostPos.y + 0.88 - Math.sin(camPitch) * armDist * 0.45),
+        ghostPos.z + back.z * armDist + right.z * 0.32
       );
-      camera.lookAt(ghostPos.x, ghostPos.y + 0.15, ghostPos.z);
+      camera.lookAt(ghostPos.x - back.x * 1.4, ghostPos.y - 0.12, ghostPos.z - back.z * 1.4);
       return;
     }
 
@@ -128,13 +165,11 @@ export function createCameraController(camera, domElement, onTap) {
 
       if (mode === 'dollhouse') {
         if (prev.btn === 2) {
-          // Right-drag pans map target
           const right = new THREE.Vector3(Math.cos(mapYaw), 0, -Math.sin(mapYaw));
           const fwd = new THREE.Vector3(-Math.sin(mapYaw), 0, -Math.cos(mapYaw));
           target.addScaledVector(right, -dx * 0.03);
           target.addScaledVector(fwd, dy * 0.03);
         } else {
-          // Left/touch drag orbits 360° around the entire mansion
           mapYaw -= dx * 0.006;
           mapPitch += dy * 0.005;
         }
@@ -171,9 +206,9 @@ export function createCameraController(camera, domElement, onTap) {
         distance += e.deltaY * 0.018;
       } else {
         const cosP = Math.cos(pitch);
-        const lookDir = new THREE.Vector3(-Math.sin(yaw) * cosP, Math.sin(pitch), -Math.cos(yaw) * cosP);
-        ghostPos.addScaledVector(lookDir, -e.deltaY * 0.006);
-        resolveCollisions(ghostPos);
+        const lookDir = new THREE.Vector3(-Math.sin(yaw) * cosP, allowFlight ? Math.sin(pitch) : 0, -Math.cos(yaw) * cosP);
+        const stepAmt = THREE.MathUtils.clamp(-e.deltaY * 0.005, -0.45, 0.45);
+        moveWithCollisions(lookDir.x * stepAmt, lookDir.y * stepAmt, lookDir.z * stepAmt);
       }
       applyCamera();
     },
@@ -199,7 +234,7 @@ export function createCameraController(camera, domElement, onTap) {
       return;
     }
     bobClock += dt;
-    const speed = 5.0 * dt;
+    const speed = 5.8 * dt;
     const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
 
@@ -210,21 +245,27 @@ export function createCameraController(camera, domElement, onTap) {
     if (keys.has('KeyD') || keys.has('ArrowRight')) moveR += 1;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) moveR -= 1;
 
-    ghostPos.addScaledVector(fwd, moveF * speed);
-    ghostPos.addScaledVector(right, moveR * speed);
+    const mx = (fwd.x * moveF + right.x * moveR) * speed;
+    const mz = (fwd.z * moveF + right.z * moveR) * speed;
+    moveWithCollisions(mx, 0, mz);
 
-    if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('PageUp') || joyVec.up) {
-      ghostPos.y += 3.6 * dt;
-    }
-    if (keys.has('KeyQ') || keys.has('PageDown') || joyVec.down) {
-      ghostPos.y -= 3.6 * dt;
+    if (allowFlight) {
+      if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('PageUp') || joyVec.up) {
+        ghostPos.y += 3.6 * dt;
+      }
+      if (keys.has('KeyQ') || keys.has('PageDown') || joyVec.down) {
+        ghostPos.y -= 3.6 * dt;
+      }
     }
 
     // Smoothly climb the Lobby Grand Staircase to Floor 2
     if (ghostPos.x > -6.3 && ghostPos.x < -4.0 && ghostPos.z >= 1.6 && ghostPos.z <= 6.4) {
       const stairT = THREE.MathUtils.clamp((6.2 - ghostPos.z) / 4.2, 0, 1);
-      const targetStairY = 1.65 + stairT * 3.6;
+      const targetStairY = 1.15 + stairT * 3.6;
       ghostPos.y += (targetStairY - ghostPos.y) * Math.min(1, dt * 10);
+    } else if (!allowFlight) {
+      const groundedY = ghostPos.y > 3.2 && ghostPos.z < 4.5 ? 4.75 : 1.15;
+      ghostPos.y += (groundedY - ghostPos.y) * Math.min(1, dt * 12);
     }
 
     resolveCollisions(ghostPos);
@@ -234,6 +275,7 @@ export function createCameraController(camera, domElement, onTap) {
   applyCamera();
   return {
     setColliders: (list) => (colliders = list || []),
+    setFlightEnabled: (flag) => (allowFlight = Boolean(flag)),
     setMode: (m) => {
       mode = m === 'third' || m === 'dollhouse' ? m : 'pov';
       applyCamera();
@@ -253,9 +295,9 @@ export function createCameraController(camera, domElement, onTap) {
       joyVec.down = false;
     },
     resetView: () => {
-      ghostPos.set(0, 1.65, 18.2);
-      yaw = 0;
-      pitch = -0.05;
+      ghostPos.set(0, 1.15, 4.2);
+      yaw = Math.PI;
+      pitch = -0.04;
       target.set(6.5, 2.0, 2.0);
       mapYaw = 0;
       mapPitch = 0.78;

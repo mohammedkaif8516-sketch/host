@@ -55,8 +55,10 @@ export function createInitialState() {
   const cooldowns = {};
   ALL_POWER_IDS.forEach((id) => (cooldowns[id] = 0));
 
-  const killerPool = ['meera', 'vikram', 'arjun', 'kavya'];
-  const killerId = killerPool[Math.floor(Math.random() * killerPool.length)];
+  // DYNAMIC_TENANT_QUEUE_FIX: Build queue & killer pool from actual TENANTS_DATA IDs
+  const tenants = buildInitialTenants();
+  const queueIds = tenants.slice(0, 4).map((t) => t.id);
+  const killerId = queueIds[Math.floor(Math.random() * queueIds.length)];
 
   return {
     phase: 'prologue', // prologue | transition | mystery | solved | failed | gameover
@@ -72,10 +74,10 @@ export function createInitialState() {
     unlockedPowers: ['creak', 'cold_spot', 'move_object', 'flicker_lights', 'knock', 'whisper'],
     powerLevels: {},
     flats: FLATS_DATA.map((f) => ({ ...f })),
-    tenants: buildInitialTenants(),
+    tenants,
     prologue: {
-      queue: ['meera', 'vikram', 'arjun', 'kavya'],
-      currentApplicantId: 'meera',
+      queue: [...queueIds],
+      currentApplicantId: queueIds[0] || null,
       applicantZ: 16.2,
       applicantState: 'walking', // walking | waiting
       acceptedCount: 0,
@@ -105,6 +107,17 @@ export function createStore() {
     state.graphics = saved.graphics || 'medium';
     state.muted = Boolean(saved.muted);
     if (saved.prologue) state.prologue = { ...state.prologue, ...saved.prologue };
+    // Auto-heal stuck prologue queue from older save
+    if (state.phase === 'prologue') {
+      const unrented = state.tenants.filter((t) => !t.rented).map((t) => t.id);
+      const validCurrent = state.tenants.some((t) => t.id === state.prologue.currentApplicantId && !t.rented);
+      if (!validCurrent) {
+        state.prologue.queue = [...unrented];
+        state.prologue.currentApplicantId = unrented[0] || null;
+        state.prologue.applicantZ = 15.8;
+        state.prologue.applicantState = 'walking';
+      }
+    }
     if (saved.mystery) state.mystery = { ...state.mystery, ...saved.mystery };
     if (Array.isArray(saved.tenants)) {
       saved.tenants.forEach((st) => {

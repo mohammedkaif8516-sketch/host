@@ -527,6 +527,107 @@ export function buildDollhouse(flats, specialZones = {}) {
     root.add(bTap);
     registerInteractable(`${cfg.id}_btap`, `${cfg.id} Bathroom Tap`, 'tap', bTap, { stream: bStream, initialOn: false, flatId: cfg.id });
 
+    // RICH_SUITE_INTERIOR_DETAILS: Rugs, chandeliers, bookshelves, art, fridge, wardrobe, mirror & balcony set
+    const woodDark = makeMat(0x3f271a, 0.8);
+    const plantGreen = makeMat(0x24593c, 0.9);
+    const potClay = makeMat(0x8c4f35, 0.85);
+
+    // Living Room: Area rug, brass chandelier, bookshelf, framed painting & corner plant
+    const livingRug = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.03, 2.4), makeMat(cfg.blanket, 0.95));
+    livingRug.position.set(ox, oy + 0.02, -2.1);
+    const chanStem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.45, 6), brassMat);
+    chanStem.position.set(ox, oy + 3.12, -2.0);
+    const chanShade = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.28, 0.16, 10),
+      makeMat(0xffe4ad, 0.3, { emissive: 0xffc875, emissiveIntensity: 0.8 })
+    );
+    chanShade.position.set(ox, oy + 2.86, -2.0);
+    root.add(livingRug, chanStem, chanShade);
+
+    // Bookshelf with colourful books on Living Room east partition
+    addBox(root, 0.42, 1.85, 1.2, ox + 2.68, oy + 0.92, -2.5, woodDark, true);
+    [0x9b2915, 0x2a6f97, 0xd4af6a, 0x386641].forEach((bCol, bi) => {
+      const bookRow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.95), makeMat(bCol, 0.8));
+      bookRow.position.set(ox + 2.62, oy + 0.42 + bi * 0.38, -2.5);
+      root.add(bookRow);
+    });
+
+    // Framed Painting above Living Room TV
+    const artFrame = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.72, 0.06), brassMat);
+    artFrame.position.set(ox - 1.9, oy + 1.95, -5.36);
+    const artImg = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.58, 0.07), makeMat(0x28415c, 0.7));
+    artImg.position.set(ox - 1.9, oy + 1.95, -5.35);
+    root.add(artFrame, artImg);
+
+    // Potted Living Room Plant
+    const lPot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.36, 8), potClay);
+    lPot.position.set(ox + 2.35, oy + 0.18, -4.9);
+    const lLeaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 0), plantGreen);
+    lLeaf.position.set(ox + 2.35, oy + 0.56, -4.9);
+    root.add(lPot, lLeaf);
+
+    // Bedroom: Rug, Nightstand + Lamp, Wardrobe & Curtains
+    const bedRug = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.03, 1.8), makeMat(cfg.sofa, 0.95));
+    bedRug.position.set(ox - 4.7, oy + 0.02, -2.2);
+    addBox(root, 0.55, 0.55, 0.55, ox - 5.9, oy + 0.28, -2.4, woodDark, true);
+    const nsLamp = new THREE.Mesh(
+      new THREE.ConeGeometry(0.16, 0.24, 8),
+      makeMat(0xffe19c, 0.3, { emissive: 0xffc266, emissiveIntensity: 0.75 })
+    );
+    nsLamp.position.set(ox - 5.9, oy + 0.72, -2.4);
+    addBox(root, 0.75, 2.2, 1.35, ox - 6.0, oy + 1.1, -0.5, woodDark, true);
+    const bCurtainL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.6, 0.12), makeMat(cfg.blanket, 0.9));
+    bCurtainL.position.set(ox - 5.6, oy + 1.75, -5.32);
+    const bCurtainR = bCurtainL.clone();
+    bCurtainR.position.x = ox - 4.0;
+    root.add(bedRug, nsLamp, bCurtainL, bCurtainR);
+
+    // Kitchen: Refrigerator, Stove + Pot, Upper Cabinets & 2 Dining Chairs
+    addBox(root, 0.8, 2.1, 0.8, ox + 5.9, oy + 1.05, -2.15, makeMat(0xcfd8e3, 0.4, { metalness: 0.25 }), true);
+    const stovePot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.16, 10), ironMat);
+    stovePot.position.set(ox + 5.9, oy + 1.0, -1.2);
+    const upperCab = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.75, 2.2), woodDark);
+    upperCab.position.set(ox + 6.15, oy + 2.35, -0.4);
+    root.add(stovePot, upperCab);
+    [-0.72, 0.72].forEach((cz) => {
+      const chair = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.48, 0.44), woodDark);
+      chair.position.set(ox + 4.3, oy + 0.24, 0.1 + cz);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.45, 0.08), woodDark);
+      back.position.set(ox + 4.3, oy + 0.65, 0.1 + cz + Math.sign(cz) * 0.18);
+      root.add(chair, back);
+    });
+
+    // Bathroom: Vanity Mirror, Towel Rack, Bath Mat & Shower Glass Partition
+    const bMirror = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.85, 0.7),
+      makeMat(0xa8d0e6, 0.15, { metalness: 0.6, emissive: 0x3b5b70, emissiveIntensity: 0.25 })
+    );
+    bMirror.position.set(ox + 6.35, oy + 1.65, -4.2);
+    const towelBar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 6), brassMat);
+    towelBar.rotation.z = Math.PI / 2;
+    towelBar.position.set(ox + 4.7, oy + 1.25, -2.95);
+    const towel = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.48, 0.06), makeMat(0xf4f1e8, 0.9));
+    towel.position.set(ox + 4.7, oy + 1.02, -2.96);
+    const bathMat = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.03, 0.55), makeMat(0x457b9d, 0.95));
+    bathMat.position.set(ox + 5.1, oy + 0.02, -4.2);
+    const showerGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 2.1, 1.35),
+      new THREE.MeshStandardMaterial({ color: 0xa8e6ff, transparent: true, opacity: 0.28, roughness: 0.15 })
+    );
+    showerGlass.position.set(ox + 4.2, oy + 1.05, -4.75);
+    root.add(bMirror, towelBar, towel, bathMat, showerGlass);
+
+    // Balcony: Bistro Table, 2 Chairs & Potted Plant
+    const bTable = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 10), ironMat);
+    bTable.position.set(ox + 1.6, oy + 0.68, -6.5);
+    const bLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.08, 0.68, 8), ironMat);
+    bLeg.position.set(ox + 1.6, oy + 0.34, -6.5);
+    const bPot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.32, 8), potClay);
+    bPot.position.set(ox - 2.4, oy + 0.16, -6.6);
+    const bPlant = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), plantGreen);
+    bPlant.position.set(ox - 2.4, oy + 0.5, -6.6);
+    root.add(bTable, bLeg, bPot, bPlant);
+
     // Selection outline
     const hl = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(12.9, 3.3, 8.9)),

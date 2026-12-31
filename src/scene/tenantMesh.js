@@ -48,6 +48,7 @@ export function createTenantMesh(tenantData) {
   rightArm.add(handProp);
 
   group.add(torso, collar, head, hairMesh, leftLeg, rightLeg, leftArm, rightArm);
+  group.scale.setScalar(0.62);
 
   let posX = null;
   let posZ = -1.4;
