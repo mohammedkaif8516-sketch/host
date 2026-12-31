@@ -17,7 +17,7 @@ export const CONFIG = {
   BASE_RENT: 12000,
 
   // Maximum tenants the building can hold in the current build (grows up to 16 later)
-  MAX_TENANTS: 4,
+  MAX_TENANTS: 16,
 
   // Global/tenant suspicion ceiling; reaching this exposes you and ends the run
   SUSPICION_LIMIT: 100,

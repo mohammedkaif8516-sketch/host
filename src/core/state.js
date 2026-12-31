@@ -1,8 +1,11 @@
 import { CONFIG } from '../config.js';
-import { FLATS_DATA } from '../data/flats.js';
+import { FLATS_DATA, getAllFlatsForTier } from '../data/flats.js';
 import { TENANTS_DATA } from '../data/tenants.js';
+import { EXPANSION_TENANTS_POOL, EXPANSION_RELATIONSHIPS } from '../data/expansionTenants.js';
 import { DAILY_EVENTS } from '../data/events.js';
-import { PHASE1_POWER_IDS } from '../data/powers.js';
+import { INITIAL_RELATIONSHIPS } from '../data/relationships.js';
+import { THREATS_DATA } from '../data/threats.js';
+import { ALL_POWER_IDS, PHASE1_POWER_IDS } from '../data/powers.js';
 import { loadSave, writeSave, clearSave } from './save.js';
 
 function clamp(v, min = 0, max = 100) {
@@ -15,13 +18,18 @@ function buildInitialTenants() {
     evicted: false,
     mood: 'idle', // idle | walk | sit | sleep | scared | happy
     moodTimer: 0,
+    activity: t.routine?.early?.activity || 'Settling in',
+    alignmentKnown: false,
+    knownTraits: [],
+    knownPersonalities: [],
+    memory: [],
     meters: { ...t.startMeters },
   }));
 }
 
 export function createInitialState() {
   const cooldowns = {};
-  PHASE1_POWER_IDS.forEach((id) => {
+  ALL_POWER_IDS.forEach((id) => {
     cooldowns[id] = 0;
   });
 
@@ -43,17 +51,54 @@ export function createInitialState() {
     selectedFlatId: '1A',
     selectedPropId: null,
     cooldowns,
+    unlockedPowers: [...PHASE1_POWER_IDS],
+    powerLevels: {},
     upgrades: {
       energyCapLevel: 0,
     },
+    buildingTier: 0,
+    specialZones: { lobby: false, basement: false, roof: false },
     repairs: {
       corridorTapFixed: false,
     },
+    completedHelps: {},
     flats: FLATS_DATA.map((f) => ({ ...f })),
     tenants: buildInitialTenants(),
     currentEvent: DAILY_EVENTS[0],
+    relationships: INITIAL_RELATIONSHIPS.map((r) => ({
+      ...r,
+      loyaltyStatus: 'Unknown',
+      foundClues: [],
+      metrics: { ...r.metrics },
+      secret: { ...r.secret, clues: [...r.secret.clues] },
+    })),
+    socialHistory: [],
+    pendingConsequences: [],
     log: [],
     showSettings: false,
+    showJournal: false,
+    journalTab: 'flats', // flats | relationships | history | story
+    journalFlatId: '1A',
+    recordNotes: [],
+    pinnedIds: [],
+    story: {
+      chapter: 1,
+      willCluesFound: 0,
+      willChoice: null, // null | 'reveal' | 'hide'
+      endingId: null,
+      endlessMode: false,
+    },
+    activeThreat: null,
+    activeClues: [],
+    discoveredClues: [],
+    missedClueIds: [],
+    morningWatchlist: [],
+    lastTimeSlot: null,
+    tutorial: {
+      active: true,
+      step: 0,
+      completed: false,
+    },
   };
 }
 
@@ -70,16 +115,46 @@ export function createStore() {
     state.difficulty = saved.difficulty ?? 'normal';
     state.graphics = saved.graphics ?? 'medium';
     state.muted = Boolean(saved.muted);
+    if (Array.isArray(saved.unlockedPowers) && saved.unlockedPowers.length) {
+      state.unlockedPowers = [...new Set([...PHASE1_POWER_IDS, ...saved.unlockedPowers])];
+    }
+    state.powerLevels = { ...(saved.powerLevels || {}) };
     state.upgrades = { ...state.upgrades, ...(saved.upgrades || {}) };
+    state.buildingTier = Number(saved.buildingTier) || 0;
+    state.specialZones = { ...state.specialZones, ...(saved.specialZones || {}) };
+    state.flats = getAllFlatsForTier(state.buildingTier);
     state.repairs = { ...state.repairs, ...(saved.repairs || {}) };
+    state.completedHelps = { ...(saved.completedHelps || {}) };
     state.maxEnergy = CONFIG.MAX_ENERGY + state.upgrades.energyCapLevel * 20;
     state.energy = state.maxEnergy;
     if (Array.isArray(saved.tenants)) {
       saved.tenants.forEach((st) => {
-        const match = state.tenants.find((t) => t.id === st.id);
+        let match = state.tenants.find((t) => t.id === st.id);
+        if (!match) {
+          const tpl = EXPANSION_TENANTS_POOL.find((x) => x.id === st.id);
+          if (tpl) {
+            match = {
+              ...tpl,
+              evicted: false,
+              mood: 'idle',
+              moodTimer: 0,
+              activity: tpl.routine?.early?.activity || 'Settling in',
+              alignmentKnown: false,
+              knownTraits: [],
+              knownPersonalities: [],
+              memory: [],
+              meters: { ...tpl.startMeters },
+            };
+            state.tenants.push(match);
+          }
+        }
         if (match) {
           match.evicted = Boolean(st.evicted);
           match.flatId = st.flatId || match.flatId;
+          match.alignmentKnown = Boolean(st.alignmentKnown);
+          match.knownTraits = Array.isArray(st.knownTraits) ? [...st.knownTraits] : [];
+          match.knownPersonalities = Array.isArray(st.knownPersonalities) ? [...st.knownPersonalities] : [];
+          match.memory = Array.isArray(st.memory) ? [...st.memory] : [];
           match.meters = {
             comfort: clamp(st.meters?.comfort ?? match.meters.comfort),
             fear: clamp(st.meters?.fear ?? match.meters.fear),
@@ -87,6 +162,62 @@ export function createStore() {
           };
         }
       });
+    }
+    if (Array.isArray(saved.relationships)) {
+      saved.relationships.forEach((sr) => {
+        let match = state.relationships.find((r) => r.id === sr.id);
+        if (!match) {
+          const tpl = EXPANSION_RELATIONSHIPS.find((x) => x.id === sr.id);
+          if (tpl) {
+            match = {
+              ...tpl,
+              metrics: { ...tpl.metrics },
+              foundClues: [],
+              secret: { ...tpl.secret, clues: [...tpl.secret.clues] },
+            };
+            state.relationships.push(match);
+          }
+        }
+        if (match) {
+          match.type = sr.type || match.type;
+          match.discovered = Boolean(sr.discovered);
+          match.secretExposed = Boolean(sr.secretExposed);
+          if (sr.metrics) {
+            match.metrics = {
+              trust: clamp(sr.metrics.trust ?? match.metrics.trust),
+              affection: clamp(sr.metrics.affection ?? match.metrics.affection),
+              jealousy: clamp(sr.metrics.jealousy ?? match.metrics.jealousy),
+              suspicion: clamp(sr.metrics.suspicion ?? match.metrics.suspicion),
+            };
+          }
+          if (typeof sr.cluesFound === 'number') {
+            match.secret.cluesFound = Math.min(match.secret.clues.length, Math.max(0, sr.cluesFound));
+          }
+          if (sr.loyaltyStatus) match.loyaltyStatus = sr.loyaltyStatus;
+          if (Array.isArray(sr.foundClues)) match.foundClues = [...sr.foundClues];
+        }
+      });
+    }
+    if (Array.isArray(saved.socialHistory)) {
+      state.socialHistory = saved.socialHistory.slice(-12);
+    }
+    if (Array.isArray(saved.pendingConsequences)) {
+      state.pendingConsequences = saved.pendingConsequences.slice(-5);
+    }
+    if (Array.isArray(saved.recordNotes)) state.recordNotes = [...saved.recordNotes];
+    if (Array.isArray(saved.pinnedIds)) state.pinnedIds = [...saved.pinnedIds];
+    if (saved.story && typeof saved.story === 'object') {
+      state.story = { ...state.story, ...saved.story };
+    }
+    if (Array.isArray(saved.discoveredClues)) state.discoveredClues = [...saved.discoveredClues];
+    if (Array.isArray(saved.missedClueIds)) state.missedClueIds = [...saved.missedClueIds];
+    if (saved.tutorial && typeof saved.tutorial === 'object') {
+      state.tutorial = { ...state.tutorial, ...saved.tutorial };
+    } else {
+      state.tutorial = { active: false, step: 0, completed: true };
+    }
+    if (state.day >= 2) {
+      state.activeThreat = THREATS_DATA[(state.day - 2) % THREATS_DATA.length];
     }
     state.currentEvent = DAILY_EVENTS[(state.day - 1) % DAILY_EVENTS.length];
   }

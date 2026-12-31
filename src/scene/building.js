@@ -5,8 +5,8 @@ export const ROOM_H = 3.2;
 export const ROOM_D = 3.6;
 export const WALL_T = 0.18;
 
-export function getFlatWorldCenter(flat) {
-  const x = (flat.col - 0.5) * (ROOM_W + WALL_T);
+export function getFlatWorldCenter(flat, totalCols = 2) {
+  const x = (flat.col - (totalCols - 1) * 0.5) * (ROOM_W + WALL_T);
   const y = flat.floor * (ROOM_H + WALL_T) + ROOM_H * 0.5;
   return new THREE.Vector3(x, y, 0);
 }
@@ -86,14 +86,18 @@ function createProp(type, flatId, idx) {
   return g;
 }
 
-export function buildDollhouse(flats) {
+export function buildDollhouse(flats, specialZones = {}) {
   const root = new THREE.Group();
   const roomHighlights = new Map();
   const propMap = new Map();
+  const roomLights = new Map();
+
+  const maxCol = flats.reduce((m, f) => Math.max(m, f.col), 1) + 1;
+  const maxFloor = flats.reduce((m, f) => Math.max(m, f.floor), 1) + 1;
 
   // Exterior shell / plinth
-  const totalW = ROOM_W * 2 + WALL_T * 3;
-  const totalH = ROOM_H * 2 + WALL_T * 3;
+  const totalW = ROOM_W * maxCol + WALL_T * (maxCol + 1);
+  const totalH = ROOM_H * maxFloor + WALL_T * (maxFloor + 1);
 
   const plinth = new THREE.Mesh(
     new THREE.BoxGeometry(totalW + 1.2, 0.7, ROOM_D + 1.2),
@@ -129,7 +133,7 @@ export function buildDollhouse(flats) {
   ];
 
   flats.forEach((flat) => {
-    const center = getFlatWorldCenter(flat);
+    const center = getFlatWorldCenter(flat, maxCol);
     const floorY = center.y - ROOM_H * 0.5;
     const flatGroup = new THREE.Group();
     flatGroup.position.set(center.x, floorY, 0);
@@ -176,6 +180,7 @@ export function buildDollhouse(flats) {
     const light = new THREE.PointLight(flat.lampColor, 3.6, 8.5, 1.6);
     light.position.set(0, ROOM_H - 0.55, 0.35);
     flatGroup.add(light);
+    roomLights.set(flat.id, light);
 
     // Selection glow frame
     const hlGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(ROOM_W - 0.06, ROOM_H - 0.06, ROOM_D - 0.06));
@@ -197,6 +202,61 @@ export function buildDollhouse(flats) {
 
     root.add(flatGroup);
   });
+
+  // Special Zone: Grand Lobby (below Floor 1)
+  if (specialZones.lobby) {
+    const lobbyY = -(ROOM_H + WALL_T);
+    const lobbyGroup = new THREE.Group();
+    lobbyGroup.position.set(0, lobbyY, 0);
+    const lFloor = new THREE.Mesh(new THREE.BoxGeometry(totalW, WALL_T, ROOM_D), makeMat(0x5b4c42));
+    lFloor.position.y = WALL_T * 0.5;
+    lFloor.userData = { interactable: true, type: 'flat', flatId: 'LOBBY' };
+    const lBack = new THREE.Mesh(new THREE.BoxGeometry(totalW, ROOM_H, WALL_T), makeMat(0xcbb394));
+    lBack.position.set(0, ROOM_H * 0.5, -ROOM_D * 0.5);
+    lBack.userData = { interactable: true, type: 'flat', flatId: 'LOBBY' };
+    const desk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.0, 0.9), makeMat(0x593a28));
+    desk.position.set(0, WALL_T + 0.5, -0.4);
+    const lLight = new THREE.PointLight(0xffcf87, 3.8, 12, 1.5);
+    lLight.position.set(0, ROOM_H - 0.5, 0.4);
+    roomLights.set('LOBBY', lLight);
+    lobbyGroup.add(lFloor, lBack, desk, lLight);
+    root.add(lobbyGroup);
+  }
+
+  // Special Zone: Boiler Basement (underground)
+  if (specialZones.basement) {
+    const baseY = specialZones.lobby ? -(ROOM_H + WALL_T) * 2 : -(ROOM_H + WALL_T);
+    const baseGroup = new THREE.Group();
+    baseGroup.position.set(0, baseY, 0);
+    const bFloor = new THREE.Mesh(new THREE.BoxGeometry(totalW, WALL_T, ROOM_D), makeMat(0x2a3140));
+    bFloor.position.y = WALL_T * 0.5;
+    bFloor.userData = { interactable: true, type: 'flat', flatId: 'BASEMENT' };
+    const bBack = new THREE.Mesh(new THREE.BoxGeometry(totalW, ROOM_H, WALL_T), makeMat(0x364054));
+    bBack.position.set(0, ROOM_H * 0.5, -ROOM_D * 0.5);
+    bBack.userData = { interactable: true, type: 'flat', flatId: 'BASEMENT' };
+    const boiler = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 1.6, 10), makeMat(0x6e473b));
+    boiler.position.set(-1.4, WALL_T + 0.8, -0.6);
+    const bLight = new THREE.PointLight(0x6ff2e3, 3.0, 11, 1.6);
+    bLight.position.set(0, ROOM_H - 0.6, 0.4);
+    roomLights.set('BASEMENT', bLight);
+    baseGroup.add(bFloor, bBack, boiler, bLight);
+    root.add(baseGroup);
+  }
+
+  // Special Zone: Roof Terrace (above top floor)
+  if (specialZones.roof) {
+    const roofGroup = new THREE.Group();
+    roofGroup.position.set(0, totalH + 0.35, 0);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.4, 10), makeMat(0x4b5d78));
+    tank.position.set(totalW * 0.32, 0.7, -0.6);
+    const planter = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, 0.7), makeMat(0x4b775c));
+    planter.position.set(-totalW * 0.25, 0.22, 0.5);
+    const rLight = new THREE.PointLight(0xffe099, 2.8, 12, 1.5);
+    rLight.position.set(0, 1.6, 0.4);
+    roomLights.set('ROOF', rLight);
+    roofGroup.add(tank, planter, rLight);
+    root.add(roofGroup);
+  }
 
   // Moonlit city skyline backdrop
   const cityGroup = new THREE.Group();
@@ -226,5 +286,5 @@ export function buildDollhouse(flats) {
   cityGroup.add(moon);
   root.add(cityGroup);
 
-  return { root, roomHighlights, propMap };
+  return { root, roomHighlights, propMap, roomLights };
 }

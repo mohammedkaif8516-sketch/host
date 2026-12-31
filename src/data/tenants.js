@@ -1,22 +1,31 @@
-// Phase 1 starter tenants (1 good, 1 bad) with distinct reactions, routines, and visuals.
+// PHASE2_SOCIAL_TENANTS
+// 4 tenants across Flats 1A-2B with routines, hidden traits, memory support, and relationships.
 
 export const TENANTS_DATA = {
   meera: {
     id: 'meera',
     name: 'Meera Nair',
     role: 'Illustrator',
-    alignment: 'good', // Keep happy; do not drive out
+    age: 27,
+    fears: ['Icy drafts', 'Sudden bangs'],
+    likes: ['Warm lamps', 'Old wooden creaks', 'Ginger tea'],
+    alignment: 'good',
     flatId: '1A',
     traits: ['Quiet', 'Old-house lover', 'Hates drafts'],
+    personalityIds: ['loner_introvert', 'romantic', 'kind_hearted'],
     secret: 'Paints tiny glowing murals inside the wardrobe.',
     bravery: 55,
     patience: 75,
-    startMeters: {
-      comfort: 74,
-      fear: 10,
-      suspicion: 5,
+    startMeters: { comfort: 74, fear: 10, suspicion: 5 },
+    relationships: {
+      vicky: 'strained',
+      arjun: 'friendly',
     },
-    // Multipliers per power: negative fear/positive comfort means the power actually comforts her
+    routine: {
+      early: { mood: 'sit', activity: 'Sketching by the warm lamp', fearMult: 0.9, suspMult: 1.0 },
+      mid: { mood: 'walk', activity: 'Brewing ginger tea', fearMult: 1.0, suspMult: 1.0 },
+      late: { mood: 'sleep', activity: 'Sleeping lightly', fearMult: 1.25, suspMult: 0.85 },
+    },
     powerReactions: {
       creak: { comfort: +8, fear: -4, suspicion: 0.4, note: 'Meera smiles at the familiar old wood.' },
       cold_spot: { comfort: 1.3, fear: 1.1, suspicion: 1.0, note: 'Meera shivers and wraps her shawl.' },
@@ -24,7 +33,7 @@ export const TENANTS_DATA = {
     },
     complaints: [
       'The corridor tap drips at night, but I love the warm light here.',
-      'My tea cooled strangely fast yesterday—hope the window seal holds.',
+      'Vicky’s bass rattles my paint jars every evening.',
     ],
     appearance: {
       skin: 0xc6865c,
@@ -38,16 +47,25 @@ export const TENANTS_DATA = {
     id: 'vicky',
     name: 'Vikram "Vicky" Rao',
     role: 'Late-Night DJ',
-    alignment: 'bad', // Scare out without letting suspicion hit 100
+    age: 29,
+    fears: ['Cold spots', 'Moving furniture', 'Ghosts'],
+    likes: ['Heavy bass', 'Late parties'],
+    alignment: 'bad',
     flatId: '1B',
     traits: ['Loud bass', 'Superstitious', 'Leaves rubbish'],
+    personalityIds: ['outgoing_extrovert', 'superstitious', 'hothead'],
     secret: 'Sublets the balcony to his cousin on weekends.',
     bravery: 35,
     patience: 40,
-    startMeters: {
-      comfort: 68,
-      fear: 18,
-      suspicion: 10,
+    startMeters: { comfort: 68, fear: 18, suspicion: 10 },
+    relationships: {
+      meera: 'strained',
+      kavya: 'allies',
+    },
+    routine: {
+      early: { mood: 'walk', activity: 'Blasting speaker bass', fearMult: 1.0, suspMult: 0.9 },
+      mid: { mood: 'sit', activity: 'Mixing tracks on headphones', fearMult: 1.15, suspMult: 0.8 },
+      late: { mood: 'walk', activity: 'Pacing nervously in the dark', fearMult: 1.3, suspMult: 1.1 },
     },
     powerReactions: {
       creak: { comfort: 1.0, fear: 1.15, suspicion: 0.9, note: 'Vicky pauses his music and eyes the floor.' },
@@ -64,6 +82,88 @@ export const TENANTS_DATA = {
       shirt: 0x3b8ea5,
       pants: 0x262936,
       accent: 0xff5e7e,
+    },
+  },
+  arjun: {
+    id: 'arjun',
+    name: 'Arjun Menon',
+    role: 'Nocturnal Writer',
+    age: 34,
+    fears: ['Loud neighbours', 'Unexplained pranks'],
+    likes: ['Silence', 'Rainy evenings', 'Strong coffee'],
+    alignment: 'good',
+    flatId: '2A',
+    traits: ['Grumpy exterior', 'Pays rent early', 'Loves quiet chill'],
+    personalityIds: ['loner_introvert', 'sceptic', 'workaholic'],
+    secret: 'Secretly waters the stairwell plants before dawn.',
+    bravery: 65,
+    patience: 60,
+    startMeters: { comfort: 66, fear: 12, suspicion: 12 },
+    relationships: {
+      meera: 'friendly',
+      kavya: 'strained',
+    },
+    routine: {
+      early: { mood: 'sleep', activity: 'Catching an evening nap', fearMult: 1.2, suspMult: 0.85 },
+      mid: { mood: 'sit', activity: 'Typing a mystery novel', fearMult: 0.9, suspMult: 1.15 },
+      late: { mood: 'walk', activity: 'Pacing for plot ideas', fearMult: 1.0, suspMult: 1.2 },
+    },
+    powerReactions: {
+      creak: { comfort: +4, fear: -2, suspicion: 0.5, note: 'Arjun mutters: "Good atmosphere for chapter four."' },
+      cold_spot: { comfort: 0.9, fear: 0.95, suspicion: 1.0, note: 'Arjun pulls on a sweater without panicking.' },
+      move_object: { comfort: 1.25, fear: 1.2, suspicion: 1.35, note: 'Arjun narrows his eyes at the moving chair.' },
+    },
+    complaints: [
+      'People think I am unfriendly, I just need silence to write.',
+      'Flat 2B keeps hammering nails into the shared wall at midnight.',
+    ],
+    appearance: {
+      skin: 0xb9825c,
+      hair: 0x26222a,
+      shirt: 0x5c6b73,
+      pants: 0x232933,
+      accent: 0x8fb996,
+    },
+  },
+  kavya: {
+    id: 'kavya',
+    name: 'Kavya Sharma',
+    role: 'Lifestyle Vlogger',
+    age: 25,
+    fears: ['Frost on camera', 'Bad lighting', 'Creepy noises'],
+    likes: ['Gossip', 'Ring lights', 'Attention'],
+    alignment: 'bad',
+    flatId: '2B',
+    traits: ['Sweet on camera', 'Damages plaster walls', 'Terrified of chills'],
+    personalityIds: ['outgoing_extrovert', 'gossip', 'anxious'],
+    secret: 'Hides unpaid utility notices behind her ring light.',
+    bravery: 42,
+    patience: 48,
+    startMeters: { comfort: 72, fear: 14, suspicion: 14 },
+    relationships: {
+      vicky: 'allies',
+      arjun: 'strained',
+    },
+    routine: {
+      early: { mood: 'walk', activity: 'Setting up ring lights', fearMult: 1.0, suspMult: 1.2 },
+      mid: { mood: 'sit', activity: 'Filming a live unboxing', fearMult: 1.25, suspMult: 1.3 },
+      late: { mood: 'sleep', activity: 'Beauty sleep', fearMult: 1.35, suspMult: 0.8 },
+    },
+    powerReactions: {
+      creak: { comfort: 1.1, fear: 1.1, suspicion: 1.0, note: 'Kavya frowns—the creak ruined her audio take.' },
+      cold_spot: { comfort: 1.4, fear: 1.45, suspicion: 1.0, note: 'Kavya shrieks as frost fogs her camera lens!' },
+      move_object: { comfort: 1.2, fear: 1.35, suspicion: 1.3, note: 'Kavya gasps—did that just happen on stream?!' },
+    },
+    complaints: [
+      'Oh, I adore this building! (Please ignore the drill holes in the wall.)',
+      'The lighting in 2B is a little moody for my sponsors.',
+    ],
+    appearance: {
+      skin: 0xd0966c,
+      hair: 0x2a1b18,
+      shirt: 0xc86d98,
+      pants: 0x2e2a40,
+      accent: 0xffd166,
     },
   },
 };

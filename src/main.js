@@ -4,6 +4,7 @@ import { createGameController } from './core/loop.js';
 import { createSceneEngine } from './scene/engine.js';
 import { createHUD } from './ui/hud.js';
 import { audio } from './core/audio.js';
+import { ALL_POWER_IDS } from './data/powers.js';
 
 const canvas = document.getElementById('game-canvas');
 const floatingLayer = document.getElementById('floating-layer');
@@ -18,16 +19,24 @@ let sceneEngine = null;
 const controller = createGameController(store, {
   onToast: (msg) => hud?.pushToast(msg),
   onPowerFX: (powerId, flatId, propId) => sceneEngine?.triggerPowerFX(powerId, flatId, propId),
+  onBuildingChanged: () => sceneEngine?.rebuildBuilding(),
 });
 
 sceneEngine = createSceneEngine(canvas, floatingLayer, store, {
+  onClueTap: (clueId) => controller.tapClue(clueId),
   onSelect: (flatId, propId) => {
     audio.unlock();
-    audio.playUI('click');
+    audio.playUI('select');
+    const prevFlat = store.getState().selectedFlatId;
+    if (prevFlat === flatId && !propId) {
+      controller.openFlatRecord(flatId);
+      return;
+    }
     store.update((s) => {
       s.selectedFlatId = flatId;
       s.selectedPropId = propId;
     });
+    controller.advanceTutorial(1);
   },
 });
 
@@ -38,9 +47,17 @@ hud = createHUD(hudRoot, store, controller, {
 // Desktop keyboard shortcuts: 1-3 powers, Space pause/resume
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-  if (e.key === '1') controller.castPower('creak');
-  if (e.key === '2') controller.castPower('cold_spot');
-  if (e.key === '3') controller.castPower('move_object');
+  const numKey = Number(e.key);
+  if (numKey >= 1 && numKey <= ALL_POWER_IDS.length) {
+    controller.castPower(ALL_POWER_IDS[numKey - 1]);
+  }
+  if (e.key === 'o' || e.key === 'O') controller.observeSelected();
+  if (e.key === 'j' || e.key === 'J') {
+    store.update((st) => {
+      st.showJournal = !st.showJournal;
+    });
+  }
+  if (e.key === 'f' || e.key === 'F') hud?.toggleFullscreen?.();
   if (e.code === 'Space') {
     e.preventDefault();
     const s = store.getState();

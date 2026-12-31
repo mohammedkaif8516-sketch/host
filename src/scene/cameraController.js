@@ -6,7 +6,7 @@ export function createCameraController(camera, domElement, onTap) {
   const target = new THREE.Vector3(0, 3.3, 0);
   let distance = 15.5;
   const minDist = 8.5;
-  const maxDist = 24;
+  const maxDist = 38;
 
   const pointers = new Map();
   let isDragging = false;
@@ -15,8 +15,8 @@ export function createCameraController(camera, domElement, onTap) {
   let prevPinchDist = null;
 
   function applyCamera() {
-    target.x = THREE.MathUtils.clamp(target.x, -6.5, 6.5);
-    target.y = THREE.MathUtils.clamp(target.y, 1.5, 7.2);
+    target.x = THREE.MathUtils.clamp(target.x, -14, 14);
+    target.y = THREE.MathUtils.clamp(target.y, -6.5, 14.5);
     distance = THREE.MathUtils.clamp(distance, minDist, maxDist);
     camera.position.set(target.x, target.y + 1.4, distance);
     camera.lookAt(target);
