@@ -102,7 +102,9 @@ export function buildDollhouse(flats, specialZones = {}) {
   const roomHighlights = new Map();
   const propMap = new Map();
   const roomLights = new Map();
+  // WALL_OCCLUSION_LIST: Track wall meshes so the camera auto-hides any wall blocking your view
   const colliders = [];
+  const wallMeshes = [];
   const interactables = [];
   const doors = new Map();
   // FLOOR2_AUTO_CUTAWAY_GROUP: Group all Floor 2 meshes so they hide cleanly when exploring Floor 1
@@ -117,6 +119,9 @@ export function buildDollhouse(flats, specialZones = {}) {
     m.receiveShadow = true;
     if (userData) m.userData = userData;
     parent.add(m);
+    if (collide && h >= 1.6) {
+      wallMeshes.push(m);
+    }
     if (collide) {
       colliders.push({
         minX: x - w * 0.5,
@@ -269,6 +274,69 @@ export function buildDollhouse(flats, specialZones = {}) {
     root.add(pole, lamp);
   });
 
+  // VISUAL_OVERHAUL_PLANTS_AND_CLUES: Courtyard Fountain, Hedges, Flowerbeds, Benches, Facade Pilasters & Lobby Palms
+  const hedgeMat = makeMat(0x1f4d34, 0.92);
+  const flowerRed = makeMat(0xd94b64, 0.8);
+  const flowerGold = makeMat(0xf4c44e, 0.8);
+  const waterGlow = makeMat(0x4cc9f0, 0.2, { emissive: 0x38a3d1, emissiveIntensity: 0.45 });
+
+  // Tiered Stone Courtyard Fountain (East Garden)
+  const fBase = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.6, 0.42, 12), stoneMat);
+  fBase.position.set(6.8, 0.21, 11.8);
+  const fWater = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.1, 12), waterGlow);
+  fWater.position.set(6.8, 0.4, 11.8);
+  const fCol = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 1.1, 10), stoneMat);
+  fCol.position.set(6.8, 0.85, 11.8);
+  const fBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.26, 0.22, 10), stoneMat);
+  fBowl.position.set(6.8, 1.38, 11.8);
+  root.add(fBase, fWater, fCol, fBowl);
+
+  // Manicured Boxwood Hedges & Flowerbeds along Hotel Front
+  [-4.2, 4.2, 10.6, 16.5].forEach((hx) => {
+    const hedge = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.65, 0.75), hedgeMat);
+    hedge.position.set(hx, 0.32, 8.35);
+    root.add(hedge);
+    [-0.9, 0, 0.9].forEach((fx, fi) => {
+      const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14, 0), fi % 2 === 0 ? flowerRed : flowerGold);
+      bloom.position.set(hx + fx, 0.72, 8.35);
+      root.add(bloom);
+    });
+  });
+
+  // Wooden Garden Benches
+  [-3.8, 3.8].forEach((bx) => {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.5), makeMat(0x5c3a25));
+    seat.position.set(bx, 0.46, 11.2);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.4, 0.08), makeMat(0x5c3a25));
+    back.position.set(bx, 0.72, 11.42);
+    root.add(seat, back);
+  });
+
+  // Exterior Stone Corner Pilasters & Rooftop Balustrade
+  [-6.55, 6.7, 20.05].forEach((px) => {
+    const pilF1 = new THREE.Mesh(new THREE.BoxGeometry(0.36, FLOOR_H, 0.36), stoneMat);
+    pilF1.position.set(px, FLOOR_H * 0.5, 7.58);
+    const pilF2 = new THREE.Mesh(new THREE.BoxGeometry(0.36, FLOOR_H, 0.36), stoneMat);
+    pilF2.position.set(px, FLOOR_H * 1.5, 7.58);
+    root.add(pilF1);
+    floor2Group.add(pilF2);
+  });
+  const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(27.0, 0.28, 0.34), stoneMat);
+  roofTrim.position.set(6.7, FLOOR_H * 2 + 0.14, 7.55);
+  floor2Group.add(roofTrim);
+
+  // Potted Lobby & Corridor Palms (Floor 1 & Floor 2)
+  [-3.2, 6.6, 16.8].forEach((px) => {
+    [0, FLOOR_H].forEach((fy) => {
+      const grp = fy > 0.5 ? floor2Group : root;
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.17, 0.4, 8), makeMat(0x8c4f35));
+      pot.position.set(px, fy + 0.2, 2.05);
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), hedgeMat);
+      bush.position.set(px, fy + 0.68, 2.05);
+      grp.add(pot, bush);
+    });
+  });
+
   // =========================================================================
   // 2. GRAND LOBBY, EAST HALLWAY, GRAND STAIRS & FLOOR 2 CORRIDOR
   // =========================================================================
@@ -283,9 +351,11 @@ export function buildDollhouse(flats, specialZones = {}) {
   addBox(root, 2.0, 1.2, WALL_T, 0, 3.0, 7.5, wallExtMat, false);
   createSwingingDoor('main_door', 'Main Entrance Door', -1.0, 0, 7.5, 2.0, 2.4, 0x593420, 1, 'z', 'LOBBY');
 
-  // Outer West & East Lobby Walls
-  addBox(root, WALL_T, FLOOR_H * 2, 6.0, -6.5, FLOOR_H, 4.5, wallExtMat, true);
-  addBox(root, WALL_T, FLOOR_H * 2, 6.0, 20.0, FLOOR_H, 4.5, wallExtMat, true);
+  // Outer West & East Lobby Walls (split by floor so Floor 2 walls hide when on Floor 1)
+  addBox(root, WALL_T, FLOOR_H, 6.0, -6.5, FLOOR_H * 0.5, 4.5, wallExtMat, true);
+  addBox(root, WALL_T, FLOOR_H, 6.0, 20.0, FLOOR_H * 0.5, 4.5, wallExtMat, true);
+  addBox(floor2Group, WALL_T, FLOOR_H, 6.0, -6.5, FLOOR_H * 1.5, 4.5, wallExtMat, true);
+  addBox(floor2Group, WALL_T, FLOOR_H, 6.0, 20.0, FLOOR_H * 1.5, 4.5, wallExtMat, true);
 
   // Grand Hotel Reception Desk, Interactive Brass Bell, Key Rack, Luggage Trolley, Lounge & Crystal Chandelier
   addBox(root, 3.2, 1.05, 0.9, 3.4, 0.52, 4.2, makeMat(0x5a3825), true);
@@ -749,6 +819,100 @@ export function buildDollhouse(flats, specialZones = {}) {
     bPlant.position.set(ox - 2.4, oy + 0.5, -6.6);
     parentGrp.add(bTable, bLeg, bPot, bPlant);
 
+    // EXTRA SUITE DETAILS, PLANTS & PHYSICAL 3D CLUE OBJECTS
+    const pillowMat = makeMat(0xf4f1e8, 0.9);
+    const accentMat = makeMat(cfg.blanket, 0.85);
+    const ceramicMat = makeMat(0xeef2f6, 0.35);
+
+    // Living Room: Sofa cushions, coffee mug, wall clock & standing floor lamp
+    [-0.65, 0.65].forEach((cx) => {
+      const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.18), accentMat);
+      cushion.position.set(ox + cx, oy + 0.58, -1.02);
+      parentGrp.add(cushion);
+    });
+    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.1, 8), ceramicMat);
+    mug.position.set(ox - 0.32, oy + 0.45, -2.45);
+    const clock = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 12), brassMat);
+    clock.rotation.x = Math.PI / 2;
+    clock.position.set(ox + 2.86, oy + 2.15, -0.6);
+    const fLampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 1.55, 8), brassMat);
+    fLampPole.position.set(ox - 2.35, oy + 0.78, -0.5);
+    const fLampShade = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, 0.3, 8),
+      makeMat(0xffe4ad, 0.3, { emissive: 0xffc875, emissiveIntensity: 0.75 })
+    );
+    fLampShade.position.set(ox - 2.35, oy + 1.62, -0.5);
+    parentGrp.add(mug, clock, fLampPole, fLampShade);
+
+    // Bedroom: Bed pillows, potted plant & Interactive 3D Desk Diary (Clue Object)
+    [-0.35, 0.35].forEach((pz) => {
+      const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.52), pillowMat);
+      pillow.position.set(ox - 5.95, oy + 0.65, -3.6 + pz);
+      parentGrp.add(pillow);
+    });
+    const bPlantPot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.13, 0.3, 8), potClay);
+    bPlantPot.position.set(ox - 3.6, oy + 0.15, -4.85);
+    const bPlantLeaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 0), plantGreen);
+    bPlantLeaf.position.set(ox - 3.6, oy + 0.48, -4.85);
+    parentGrp.add(bPlantPot, bPlantLeaf);
+
+    // Interactive 3D Bedroom Desk Diary
+    const diaryGroup = new THREE.Group();
+    diaryGroup.position.set(ox - 4.6, oy + 0.78, 0.55);
+    const diaryCover = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.06, 0.26),
+      makeMat(0x7c1d2e, 0.6, { emissive: 0xf6b96b, emissiveIntensity: 0.3 })
+    );
+    const diaryPen = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 6), brassMat);
+    diaryPen.rotation.z = Math.PI / 2;
+    diaryPen.position.set(0.04, 0.05, 0.16);
+    diaryGroup.add(diaryCover, diaryPen);
+    parentGrp.add(diaryGroup);
+    registerInteractable(`${cfg.id}_diary`, `${cfg.id} Desk Diary`, 'diary', diaryGroup, {
+      clueText: `Personal Diary in ${cfg.id}: Mostly routine hotel notes and sketches.`,
+      flatId: cfg.id,
+    });
+
+    // Kitchen: Kettle, stacked plates, fruit bowl & Visible 3D Glass Vial inside Cupboard
+    const kettle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.22, 8), makeMat(0xcfd8e3, 0.3, { metalness: 0.4 }));
+    kettle.position.set(ox + 5.85, oy + 1.02, -0.45);
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.06, 10), ceramicMat);
+    plate.position.set(ox + 4.3, oy + 0.76, 0.1);
+    const fruit = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1, 0), makeMat(0xe76f51, 0.7));
+    fruit.position.set(ox + 4.3, oy + 0.85, 0.1);
+    const glassVial = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.045, 0.18, 8),
+      makeMat(0x38ff8c, 0.15, { emissive: 0x38ff8c, emissiveIntensity: 0.75, transparent: true, opacity: 0.85 })
+    );
+    glassVial.position.set(ox + 5.88, oy + 1.48, -0.52);
+    parentGrp.add(kettle, plate, fruit, glassVial);
+
+    // Bathroom: Soap dispenser & small fern
+    const soap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.16, 8), makeMat(0x6ff2e3, 0.3));
+    soap.position.set(ox + 5.9, oy + 0.94, -3.9);
+    const bFern = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), plantGreen);
+    bFern.position.set(ox + 5.9, oy + 1.0, -4.5);
+    parentGrp.add(soap, bFern);
+
+    // Balcony: 2 Chairs, Lantern & Interactive Hidden Note in Planter
+    [-0.65, 0.65].forEach((bx) => {
+      const bChair = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.44, 0.4), ironMat);
+      bChair.position.set(ox + 1.6 + bx, oy + 0.22, -6.5);
+      parentGrp.add(bChair);
+    });
+    const balcNoteGrp = new THREE.Group();
+    balcNoteGrp.position.set(ox - 2.4, oy + 0.56, -6.35);
+    const balcNote = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.03, 0.18),
+      makeMat(0xf5e8c7, 0.5, { emissive: 0xf6b96b, emissiveIntensity: 0.45 })
+    );
+    balcNoteGrp.add(balcNote);
+    parentGrp.add(balcNoteGrp);
+    registerInteractable(`${cfg.id}_balc_note`, `${cfg.id} Balcony Note`, 'note', balcNoteGrp, {
+      clueText: `Tucked into the ${cfg.id} balcony planter: A crumpled room-service receipt.`,
+      flatId: cfg.id,
+    });
+
     // Selection outline
     const hl = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(12.9, 3.3, 8.9)),
@@ -793,6 +957,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     propMap,
     roomLights,
     colliders,
+    wallMeshes,
     interactables,
     doors,
     ceilingsGroup,

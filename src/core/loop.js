@@ -13,24 +13,32 @@ const KILLER_CLUES = {
     phone: 'Deleted message: "If he auctions those paintings tonight, I’ll stop him myself."',
     cupboard: 'An empty glass vial of bitter almond oil tucked behind the teacups.',
     tap: 'Dark paint and bitter-smelling residue freshly rinsed down the sink.',
+    diary: 'Diary entry: "Tonight I take back my mother’s paintings—by any means necessary."',
+    note: 'Hidden balcony note: "Drop the empty vial over the east garden wall after midnight."',
   },
   vikram: {
     drawer: 'A torn eviction notice with "HE WON’T LIVE TO FILE THIS" scrawled on the back.',
     phone: 'Sent at 11:42 PM: "Turned the bass up to drown out the noise in the Lobby."',
     cupboard: 'A heavy brass candlestick with a fresh dent hidden behind spare cables.',
     tap: 'Muddy footprints and red wax washed hurriedly into the drain.',
+    diary: 'Diary entry: "He threatened to call the police by morning. I can’t let that happen."',
+    note: 'Hidden balcony note: "Lobby chandelier switch is right beside the reception desk."',
   },
   arjun: {
     drawer: 'A forged lease copy with the landlord’s red-ink rejection stamp.',
     phone: 'Voice memo: "I wasn’t asleep—I met him in the Lobby at midnight to settle this."',
     cupboard: 'A spare master key to the Landlord’s Study hidden inside the tea tin.',
     tap: 'Freshly scrubbed leather gloves drying right beside the tap.',
+    diary: 'Diary entry: "Got a duplicate of the master study key made today."',
+    note: 'Hidden balcony note: "Tell everyone I took sleeping tea at 8 PM."',
   },
   kavya: {
     drawer: 'The landlord’s stolen study key and a torn page from his private diary.',
     phone: 'Unlisted video clip: Shows her sneaking out of the Lobby at 11:55 PM!',
     cupboard: 'A shattered camera lens matching glass shards found near the Lobby desk.',
     tap: 'Ink-stained tissues hastily rinsed down the sink.',
+    diary: 'Diary entry: "He locked my memory card in his desk. I’m getting it back tonight."',
+    note: 'Hidden balcony note: "Delete the 11:55 PM lobby footage before anyone sees it."',
   },
 };
 
@@ -94,7 +102,14 @@ export function createGameController(store, { onToast, onPowerFX }) {
     if (!tenant) return;
 
     const isKiller = tenant.id === s.mystery.killerId;
-    const kindKey = obj.kind === 'tap' ? 'tap' : obj.kind === 'cupboard' ? 'cupboard' : obj.kind === 'phone' ? 'phone' : obj.kind === 'drawer' ? 'drawer' : null;
+    // EXTRA_CLUE_TYPES_DIARY_NOTE
+    const kindKey =
+      obj.kind === 'tap' ? 'tap' :
+      obj.kind === 'cupboard' ? 'cupboard' :
+      obj.kind === 'phone' ? 'phone' :
+      obj.kind === 'drawer' ? 'drawer' :
+      obj.kind === 'diary' ? 'diary' :
+      obj.kind === 'note' ? 'note' : null;
     if (!kindKey) return;
 
     const clueId = `${obj.flatId}_${kindKey}`;

@@ -354,6 +354,8 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
       onInteractMsg?.(`Switched ${obj.label} ${obj.on ? 'ON' : 'OFF'}.`);
     } else if (obj.kind === 'phone') {
       onInteractMsg?.(`📱 ${obj.clueText || 'Checked phone.'}`);
+    } else if (obj.kind === 'diary' || obj.kind === 'note') {
+      onInteractMsg?.(`📖 ${obj.clueText || 'Read note.'}`);
     }
     onClueDiscovered?.(obj);
     // Tenant living in this flat reacts (investigates)
@@ -693,6 +695,8 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
           ? focusedObject.open ? 'Close' : 'Open'
           : focusedObject.kind === 'phone'
           ? 'Inspect'
+          : focusedObject.kind === 'diary' || focusedObject.kind === 'note'
+          ? 'Read'
           : focusedObject.on ? 'Switch Off' : 'Switch On';
       promptEl.style.display = 'inline-flex';
       promptEl.textContent = `[E / Tap] ${verb} ${focusedObject.label}`;
@@ -898,6 +902,38 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     // Gentle 3D drift for atmospheric dust motes
     dustMotes.rotation.y = Math.sin(animClock * 0.08) * 0.06;
     dustMotes.position.y = Math.sin(animClock * 0.45) * 0.18;
+
+    // AUTO_HIDE_BLOCKING_WALLS: Hide any wall sitting between the camera and the player
+    if (builtWorld.wallMeshes) {
+      for (let i = 0; i < builtWorld.wallMeshes.length; i++) {
+        builtWorld.wallMeshes[i].visible = true;
+      }
+      if (camMode !== 'dollhouse') {
+        const gp = camCtrl.getGhostState().pos;
+        const camPos = camera.position;
+        const targets = [
+          new THREE.Vector3(gp.x, gp.y - 0.1, gp.z),
+          new THREE.Vector3(gp.x + 0.4, gp.y - 0.1, gp.z),
+          new THREE.Vector3(gp.x - 0.4, gp.y - 0.1, gp.z),
+          new THREE.Vector3(gp.x, gp.y - 0.1, gp.z + 0.4),
+          new THREE.Vector3(gp.x, gp.y - 0.1, gp.z - 0.4),
+        ];
+        const dir = new THREE.Vector3();
+        for (const tgt of targets) {
+          dir.subVectors(tgt, camPos);
+          const dist = dir.length();
+          if (dist < 0.2) continue;
+          dir.divideScalar(dist);
+          raycaster.set(camPos, dir);
+          raycaster.far = Math.max(0.1, dist - 0.25);
+          const hits = raycaster.intersectObjects(builtWorld.wallMeshes, false);
+          for (const h of hits) {
+            h.object.visible = false;
+          }
+        }
+        raycaster.far = Infinity;
+      }
+    }
 
     effects.update(dt);
     renderer.render(scene, camera);
