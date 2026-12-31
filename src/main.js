@@ -68,6 +68,9 @@ window.addEventListener('keydown', (e) => {
       st.cameraMode = (st.cameraMode || 'pov') === 'pov' ? 'dollhouse' : 'pov';
     });
   }
+  if (e.key === 'r' || e.key === 'R') {
+    sceneEngine?.resetCamera?.();
+  }
   if (e.code === 'Space') {
     e.preventDefault();
     const s = store.getState();
@@ -92,10 +95,9 @@ hudRoot.addEventListener('pointerdown', (e) => {
   const b = e.target.closest('button[data-move]');
   if (b) sceneEngine.setMoveInput(b.dataset.move, true);
 });
-['pointerup', 'pointercancel', 'pointerleave'].forEach((evt) => {
-  hudRoot.addEventListener(evt, (e) => {
-    const b = e.target.closest?.('button[data-move]');
-    if (b) sceneEngine.setMoveInput(b.dataset.move, false);
+['pointerup', 'pointercancel'].forEach((evt) => {
+  window.addEventListener(evt, () => {
+    sceneEngine?.clearMoveInputs?.();
   });
 });
 

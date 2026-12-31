@@ -539,6 +539,17 @@ body,
   border-color: rgba(212, 175, 106, 0.34);
 }
 
+.meter-sadness {
+  background: linear-gradient(90deg, #5e81f4, #8fb8ff);
+}
+
+.care-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
 @media (max-width: 640px) {
   #hud-root {
     padding: 8px;

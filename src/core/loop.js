@@ -41,9 +41,18 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
     store.update((s) => {
       const diff = getDiff(s);
       let rent = 0;
-      s.tenants.forEach((t) => {
+      let issuesAssigned = 0;
+      s.tenants.forEach((t, idx) => {
         t.hauntedTonight = false;
+        if (typeof t.meters.sadness !== 'number') {
+          t.meters.sadness = t.alignment === 'good' ? 18 : 10;
+        }
         if (!t.evicted) {
+          t.hasTea = false;
+          if (!t.roomIssue && issuesAssigned < 2 && (idx + s.day) % 2 === 0) {
+            t.roomIssue = (idx + s.day) % 4 === 0 ? 'broken_light' : 'leaking_tap';
+            issuesAssigned += 1;
+          }
           const flat = s.flats.find((f) => f.id === t.flatId);
           const mult = flat ? flat.rentMultiplier : 1;
           const repairRentBonus = REPAIRS_DATA.reduce(
@@ -595,6 +604,16 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
         st.mira.moodTimer -= scaledDt;
         if (st.mira.moodTimer <= 0) st.mira.mood = 'walk';
       }
+      st.tenants.forEach((t) => {
+        if (t.evicted) return;
+        if (typeof t.meters.sadness !== 'number') t.meters.sadness = 15;
+        if (t.roomIssue) {
+          t.meters.sadness = clamp(t.meters.sadness + 0.5 * scaledDt);
+          t.meters.comfort = clamp(t.meters.comfort - 0.3 * scaledDt);
+        } else if (t.meters.comfort < 45) {
+          t.meters.sadness = clamp(t.meters.sadness + 0.25 * scaledDt);
+        }
+      });
       tickPersonalityComfort(st, scaledDt);
       st.tenants.forEach((t) => {
         if (t.evicted) return;
@@ -914,6 +933,55 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
         },
         { save: true }
       );
+    },
+    performCareAction(actionId) {
+      const s = store.getState();
+      if (s.phase !== 'evening') return;
+      const tenant = s.tenants.find((t) => !t.evicted && t.flatId === s.selectedFlatId);
+      if (!tenant) {
+        audio.playUI('error');
+        onToast('Select an occupied suite first.');
+        return;
+      }
+
+      const defs = {
+        fix_light: { cost: 8, fx: 'care_light', req: 'broken_light', dC: 14, dSad: -16, dSusp: -5, msg: '💡 You fixed the flickering lamp! Room feels warm again.' },
+        fix_tap: { cost: 8, fx: 'care_tap', req: 'leaking_tap', dC: 14, dSad: -14, dSusp: -4, msg: '🚰 You tightened the leaking tap! Quiet and dry.' },
+        leave_flowers: { cost: 10, fx: 'care_flowers', req: null, dC: 12, dSad: -28, dSusp: -6, msg: '💐 You left a fresh 3D bouquet of flowers in their suite!' },
+        warm_tea: { cost: 6, fx: 'care_tea', req: null, dC: 10, dSad: -14, dSusp: -3, msg: '☕ You left a warm cup of tea on the table.' },
+      };
+
+      const act = defs[actionId];
+      if (!act) return;
+      if (act.req && tenant.roomIssue !== act.req) {
+        audio.playUI('error');
+        return;
+      }
+      if (s.energy < act.cost) {
+        audio.playUI('error');
+        onToast(`Need ${act.cost} Ghost Energy.`);
+        return;
+      }
+
+      audio.playComboChime();
+      store.update(
+        (st) => {
+          const t = st.tenants.find((x) => x.id === tenant.id);
+          if (!t) return;
+          st.energy = Math.max(0, st.energy - act.cost);
+          if (act.req) t.roomIssue = null;
+          if (actionId === 'leave_flowers') t.hasFlowers = true;
+          if (actionId === 'warm_tea') t.hasTea = true;
+          t.meters.comfort = clamp(t.meters.comfort + act.dC);
+          t.meters.sadness = clamp((t.meters.sadness ?? 15) + act.dSad);
+          t.meters.suspicion = clamp(t.meters.suspicion + act.dSusp);
+          t.mood = 'happy';
+          t.moodTimer = 3.5;
+        },
+        { save: true }
+      );
+      onPowerFX?.(act.fx, s.selectedFlatId, null);
+      onToast(act.msg);
     },
     toggleRideElevator() {
       audio.playUI('click');

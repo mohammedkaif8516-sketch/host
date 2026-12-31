@@ -17,6 +17,9 @@ function buildInitialTenants() {
     ...t,
     evicted: false,
     packingUp: false,
+    roomIssue: null,
+    hasFlowers: false,
+    hasTea: false,
     hauntedTonight: false,
     mood: 'idle', // idle | walk | sit | sleep | scared | happy
     moodTimer: 0,
@@ -166,6 +169,12 @@ export function createStore() {
         if (match) {
           match.evicted = Boolean(st.evicted);
           match.packingUp = Boolean(st.packingUp);
+          match.roomIssue = st.roomIssue || null;
+          match.hasFlowers = Boolean(st.hasFlowers);
+          match.hasTea = Boolean(st.hasTea);
+          if (typeof match.meters.sadness !== 'number') {
+            match.meters.sadness = match.alignment === 'good' ? 18 : 10;
+          }
           match.flatId = st.flatId || match.flatId;
           match.alignmentKnown = Boolean(st.alignmentKnown);
           match.knownTraits = Array.isArray(st.knownTraits) ? [...st.knownTraits] : [];

@@ -801,6 +801,13 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
             <div class="meter-row"><span>😊 Comfort</span><div class="meter-track"><div class="meter-fill meter-comfort" data-live="m-comfort-bar" style="width:${Math.round(selectedTenant.meters.comfort)}%"></div></div><span data-live="m-comfort-val">${Math.round(selectedTenant.meters.comfort)}</span></div>
             <div class="meter-row"><span>😱 Fear</span><div class="meter-track"><div class="meter-fill meter-fear" data-live="m-fear-bar" style="width:${Math.round(selectedTenant.meters.fear)}%"></div></div><span data-live="m-fear-val">${Math.round(selectedTenant.meters.fear)}</span></div>
             <div class="meter-row"><span>🕵️ Suspicion</span><div class="meter-track"><div class="meter-fill meter-suspicion" data-live="m-susp-bar" style="width:${Math.round(selectedTenant.meters.suspicion)}%"></div></div><span data-live="m-susp-val">${Math.round(selectedTenant.meters.suspicion)}</span></div>
+            <div class="meter-row"><span>😢 Sadness</span><div class="meter-track"><div class="meter-fill meter-sadness" data-live="m-sad-bar" style="width:${Math.round(selectedTenant.meters.sadness ?? 15)}%"></div></div><span data-live="m-sad-val">${Math.round(selectedTenant.meters.sadness ?? 15)}</span></div>
+            <div class="care-row">
+              ${selectedTenant.roomIssue === 'broken_light' ? `<button class="btn" style="padding:3px 7px;font-size:11px;border-color:#ffd166;" data-care-action="fix_light">💡 Fix Light (8E)</button>` : ''}
+              ${selectedTenant.roomIssue === 'leaking_tap' ? `<button class="btn" style="padding:3px 7px;font-size:11px;border-color:#4cc9f0;" data-care-action="fix_tap">🚰 Fix Tap (8E)</button>` : ''}
+              <button class="btn" style="padding:3px 7px;font-size:11px;" data-care-action="leave_flowers">💐 Flowers (10E)</button>
+              <button class="btn" style="padding:3px 7px;font-size:11px;" data-care-action="warm_tea">☕ Tea (6E)</button>
+            </div>
             <div style="font-size:11px;color:var(--accent-ghost);">
               Personality: ${
                 selectedTenant.knownPersonalities?.length
@@ -929,6 +936,10 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
     }
     if (btn.dataset.buyZone) {
       controller.buySpecialZone(btn.dataset.buyZone);
+      return;
+    }
+    if (btn.dataset.careAction) {
+      controller.performCareAction(btn.dataset.careAction);
       return;
     }
     if (btn.dataset.buyDecor) {
@@ -1138,6 +1149,11 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
       if (fVal) fVal.textContent = String(f);
       if (sBar) sBar.style.width = `${sp}%`;
       if (sVal) sVal.textContent = String(sp);
+      const sd = Math.round(selTenant.meters.sadness ?? 15);
+      const sdBar = root.querySelector('[data-live="m-sad-bar"]');
+      const sdVal = root.querySelector('[data-live="m-sad-val"]');
+      if (sdBar) sdBar.style.width = `${sd}%`;
+      if (sdVal) sdVal.textContent = String(sd);
     }
 
     root.querySelectorAll('button[data-power]').forEach((btn) => {
@@ -1190,6 +1206,9 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
       (s.unlockedPowers || []).length,
       selT?.activity,
       selT?.packingUp,
+      selT?.roomIssue,
+      selT?.hasFlowers,
+      selT?.hasTea,
       selT?.alignmentKnown,
       selT?.knownPersonalities?.length,
       selT?.knownTraits?.length,

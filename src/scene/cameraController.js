@@ -1,4 +1,4 @@
-// PHASE9_POV_CAMERA_CONTROLLER
+// PHASE12B_CAMERA_SCROLL_FIX
 import * as THREE from 'three';
 
 export function createCameraController(camera, domElement, onTap) {
@@ -8,11 +8,11 @@ export function createCameraController(camera, domElement, onTap) {
   const target = new THREE.Vector3(0, 3.3, 0);
   let distance = 15.5;
   const minDist = 8.5;
-  const maxDist = 38;
+  const maxDist = 42;
 
   // First-Person Ghost POV state
   const povPos = new THREE.Vector3(0, 1.85, 3.85);
-  let yaw = 0; // 0 looks straight into -Z (into the flats)
+  let yaw = 0;
   let pitch = -0.06;
   let bobClock = 0;
 
@@ -29,10 +29,10 @@ export function createCameraController(camera, domElement, onTap) {
 
   function applyCamera() {
     if (mode === 'pov') {
-      povPos.x = THREE.MathUtils.clamp(povPos.x, -16, 16);
-      povPos.y = THREE.MathUtils.clamp(povPos.y, -7.2, 16.5);
-      povPos.z = THREE.MathUtils.clamp(povPos.z, -2.2, 14);
-      pitch = THREE.MathUtils.clamp(pitch, -1.15, 1.15);
+      povPos.x = THREE.MathUtils.clamp(povPos.x, -18, 18);
+      povPos.y = THREE.MathUtils.clamp(povPos.y, -8.2, 18.5);
+      povPos.z = THREE.MathUtils.clamp(povPos.z, -3.2, 16);
+      pitch = THREE.MathUtils.clamp(pitch, -1.2, 1.2);
 
       const bobY = Math.sin(bobClock * 2.4) * 0.045;
       camera.position.set(povPos.x, povPos.y + bobY, povPos.z);
@@ -43,8 +43,8 @@ export function createCameraController(camera, domElement, onTap) {
       return;
     }
 
-    target.x = THREE.MathUtils.clamp(target.x, -14, 14);
-    target.y = THREE.MathUtils.clamp(target.y, -6.5, 14.5);
+    target.x = THREE.MathUtils.clamp(target.x, -16, 16);
+    target.y = THREE.MathUtils.clamp(target.y, -8.0, 16.5);
     distance = THREE.MathUtils.clamp(distance, minDist, maxDist);
     camera.position.set(target.x, target.y + 1.4, distance);
     camera.lookAt(target);
@@ -122,9 +122,18 @@ export function createCameraController(camera, domElement, onTap) {
     'wheel',
     (e) => {
       e.preventDefault();
-      if (mode === 'pov') {
-        const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-        povPos.addScaledVector(fwd, -e.deltaY * 0.006);
+      if (e.shiftKey) {
+        // Shift + Scroll always moves cleanly up/down floors in both POV and Dollhouse
+        if (mode === 'pov') {
+          povPos.y -= e.deltaY * 0.007;
+        } else {
+          target.y -= e.deltaY * 0.007;
+        }
+      } else if (mode === 'pov') {
+        // Move along full 3D gaze vector (including pitch) so looking up & scrolling lifts you back up
+        const cosP = Math.cos(pitch);
+        const lookDir = new THREE.Vector3(-Math.sin(yaw) * cosP, Math.sin(pitch), -Math.cos(yaw) * cosP);
+        povPos.addScaledVector(lookDir, -e.deltaY * 0.0065);
       } else {
         distance += e.deltaY * 0.012;
       }
@@ -142,6 +151,11 @@ export function createCameraController(camera, domElement, onTap) {
     keys.delete(e.code);
   });
 
+  window.addEventListener('blur', () => {
+    keys.clear();
+    clearMoveInputs();
+  });
+
   function setMode(nextMode) {
     const clean = nextMode === 'dollhouse' ? 'dollhouse' : 'pov';
     if (clean !== mode) {
@@ -152,6 +166,21 @@ export function createCameraController(camera, domElement, onTap) {
 
   function setMoveInput(dir, active) {
     if (dir in touchMove) touchMove[dir] = Boolean(active);
+  }
+
+  function clearMoveInputs() {
+    Object.keys(touchMove).forEach((k) => {
+      touchMove[k] = false;
+    });
+  }
+
+  function resetView() {
+    povPos.set(0, 1.85, 3.85);
+    yaw = 0;
+    pitch = -0.06;
+    target.set(0, 3.3, 0);
+    distance = 15.5;
+    applyCamera();
   }
 
   function setRidePos(vec3, dismountCb = null) {
@@ -204,12 +233,21 @@ export function createCameraController(camera, domElement, onTap) {
     if (keys.has('KeyS') || keys.has('ArrowDown') || touchMove.back) povPos.addScaledVector(fwd, -speed);
     if (keys.has('KeyD') || keys.has('ArrowRight') || touchMove.right) povPos.addScaledVector(right, speed);
     if (keys.has('KeyA') || keys.has('ArrowLeft') || touchMove.left) povPos.addScaledVector(right, -speed);
-    if (keys.has('KeyE') || keys.has('PageUp') || touchMove.up) povPos.y += 4.2 * dt;
-    if (keys.has('KeyQ') || keys.has('PageDown') || touchMove.down) povPos.y -= 4.2 * dt;
+    if (keys.has('KeyE') || keys.has('PageUp') || touchMove.up) povPos.y += 4.5 * dt;
+    if (keys.has('KeyQ') || keys.has('PageDown') || touchMove.down) povPos.y -= 4.5 * dt;
 
     applyCamera();
   }
 
   applyCamera();
-  return { applyCamera, setMode, setMoveInput, setRidePos, update, isDragging: () => isDragging };
+  return {
+    applyCamera,
+    setMode,
+    setMoveInput,
+    clearMoveInputs,
+    resetView,
+    setRidePos,
+    update,
+    isDragging: () => isDragging,
+  };
 }
