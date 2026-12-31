@@ -47,7 +47,7 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     scene.add(starsMesh);
   }
 
-  let { root: buildingRoot, roomHighlights, propMap, roomLights } = buildDollhouse(
+  let { root: buildingRoot, roomHighlights, propMap, roomLights, elevator } = buildDollhouse(
     store.getState().flats,
     store.getState().specialZones
   );
@@ -64,12 +64,31 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     roomHighlights = built.roomHighlights;
     propMap = built.propMap;
     roomLights = built.roomLights;
+    elevator = built.elevator;
     scene.add(buildingRoot);
   }
 
   const effects = createEffectsManager(scene);
 
   // Translucent glowing Ghost Landlord avatar
+  // 3D rig & floating badge for Mira (your daughter)
+  const miraRig = createTenantMesh({
+    id: 'mira',
+    appearance: {
+      skin: 0xc88d65,
+      hair: 0x1c151c,
+      shirt: 0xe9b44c,
+      pants: 0x3b2c35,
+      accent: 0x9b2915,
+    },
+  });
+  miraRig.group.visible = false;
+  scene.add(miraRig.group);
+  const miraBadge = document.createElement('div');
+  miraBadge.className = 'tenant-badge';
+  miraBadge.style.display = 'none';
+  floatingLayer.appendChild(miraBadge);
+
   const ghostAvatar = new THREE.Group();
   const ghostBody = new THREE.Mesh(
     new THREE.ConeGeometry(0.32, 0.85, 8),
@@ -134,7 +153,7 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     }
   }
 
-  createCameraController(camera, canvas, handleTap);
+  const camCtrl = createCameraController(camera, canvas, handleTap);
 
   function applyGraphics(presetKey) {
     const p = CONFIG.GRAPHICS_PRESETS[presetKey] || CONFIG.GRAPHICS_PRESETS.medium;
@@ -160,6 +179,26 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
   applyGraphics(store.getState().graphics);
 
   function triggerPowerFX(powerId, flatId, propId) {
+    if (flatId === 'ELEVATOR' && elevator) {
+      const pos = elevator.getCabWorldPos();
+      if (powerId === 'flicker_lights') {
+        elevator.flicker(2.2);
+        effects.spawnSpectralOrb(pos, 0xffe082, 1.0);
+        effects.spawnParticles(pos, 0xffe082, 10);
+      } else if (powerId === 'cold_spot') {
+        elevator.stall(4.5);
+        effects.spawnColdSpot(pos);
+        effects.spawnParticles(pos, 0x9ae8ff, 14);
+      } else if (powerId === 'slam_door' || powerId === 'move_object') {
+        elevator.stall(4.5);
+        elevator.flicker(1.4);
+        effects.spawnSpectralOrb(pos, 0xff6b6b, 0.9);
+      } else {
+        effects.spawnCreak(pos);
+        effects.spawnParticles(pos, 0x6ff2e3, 8);
+      }
+      return;
+    }
     const flat = store.getState().flats.find((f) => f.id === flatId);
     if (!flat) return;
     const pos = getFlatWorldCenter(flat, getCols(store.getState()));
@@ -238,11 +277,11 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
       const cVal = Math.round(t.meters.comfort);
       const fVal = Math.round(t.meters.fear);
       const sVal = Math.round(t.meters.suspicion);
-      const badgeKey = `${cVal}|${fVal}|${sVal}|${t.flatId}`;
+      const badgeKey = `${cVal}|${fVal}|${sVal}|${t.flatId}|${t.packingUp ? 1 : 0}`;
       if (badge.dataset.lastKey !== badgeKey) {
         badge.dataset.lastKey = badgeKey;
         badge.innerHTML = `
-          <div class="badge-name"><span>${t.name.split(' ')[0]}</span><span>${t.flatId}</span></div>
+          <div class="badge-name"><span>${t.packingUp ? '📦 ' : ''}${t.name.split(' ')[0]}</span><span>${t.flatId}</span></div>
           <div class="mini-bars">
             <div class="mini-bar"><span class="meter-comfort" style="width:${cVal}%"></span></div>
             <div class="mini-bar"><span class="meter-fear" style="width:${fVal}%"></span></div>
@@ -288,9 +327,26 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
 
     animClock += dt;
 
+    // Update Dual-Mode Camera (Ghost POV / Dollhouse) & Animated 3D Elevator
+    elevator?.update(dt);
+    camCtrl.setMode(state.cameraMode || 'pov');
+    if (state.ridingElevator && (state.cameraMode || 'pov') === 'pov' && elevator) {
+      camCtrl.setRidePos(elevator.getCabWorldPos(), () => {
+        store.update((st) => {
+          st.ridingElevator = false;
+        });
+      });
+    } else {
+      camCtrl.setRidePos(null);
+    }
+    camCtrl.update(dt);
+
+    // Hide 3rd-person ghost avatar when playing in 1st-person Ghost POV
+    ghostAvatar.visible = (state.cameraMode || 'pov') !== 'pov';
+
     // Glide translucent Ghost Landlord smoothly toward selected flat
     const selFlat = state.flats.find((f) => f.id === state.selectedFlatId);
-    if (selFlat) {
+    if (selFlat && ghostAvatar.visible) {
       const targetPos = getFlatWorldCenter(selFlat, getCols(state));
       ghostAvatar.position.x += (targetPos.x - 1.35 - ghostAvatar.position.x) * Math.min(1, dt * 4.5);
       ghostAvatar.position.y +=
@@ -298,20 +354,67 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
       ghostAvatar.rotation.y = Math.sin(animClock * 1.4) * 0.22;
     }
 
-    // Warm lamp breathing + live Flicker Lights strobe
+    // Weather & Festival 3D atmosphere + warm lamp breathing + live Flicker strobe
+    const atmo = state.currentEvent?.atmosphere || 'monsoon';
+    const baseLamp = atmo === 'load_shedding' ? 1.5 : atmo === 'festival' ? 4.6 : 3.5;
+    if (scene.fog) {
+      scene.fog.color.setHex(atmo === 'festival' ? 0x16182c : atmo === 'monsoon' ? 0x091324 : 0x0d1730);
+    }
     roomLights.forEach((light, fid) => {
       const ft = flickerTimers.get(fid) || 0;
       if (ft > 0) {
         flickerTimers.set(fid, Math.max(0, ft - dt));
         light.intensity = Math.sin(animClock * 48) > 0 ? 4.4 : 0.4;
       } else {
-        light.intensity = 3.5 + Math.sin(animClock * 2.1 + fid.charCodeAt(0)) * 0.28;
+        light.intensity = baseLamp + Math.sin(animClock * 2.1 + fid.charCodeAt(0)) * 0.28;
       }
     });
+
+    // Render Mira in the 3D dollhouse when she is visiting during an evening
+    const mira = state.mira;
+    if (mira?.present && state.phase === 'evening') {
+      miraRig.group.visible = true;
+      let mx = 0;
+      let my = WALL_T;
+      if (mira.flatId === 'LOBBY') {
+        mx = 0;
+        my = -(ROOM_H + WALL_T) + WALL_T;
+      } else {
+        const mFlat = state.flats.find((f) => f.id === mira.flatId) || state.flats[0];
+        const mc = getFlatWorldCenter(mFlat, getCols(state));
+        mx = mc.x;
+        my = mc.y - ROOM_H * 0.5 + WALL_T;
+      }
+      miraRig.update(dt * state.timeScale, mira.mood || 'walk', mx, my, 0.72);
+      projVec.set(miraRig.group.position.x, miraRig.group.position.y + 1.85, miraRig.group.position.z);
+      projVec.project(camera);
+      miraBadge.style.display = projVec.z < 1 ? 'block' : 'none';
+      miraBadge.style.left = `${(projVec.x * 0.5 + 0.5) * window.innerWidth}px`;
+      miraBadge.style.top = `${(-projVec.y * 0.5 + 0.5) * window.innerHeight}px`;
+      const mKey = `${Math.round(mira.trust)}|${mira.flatId}`;
+      if (miraBadge.dataset.lastKey !== mKey) {
+        miraBadge.dataset.lastKey = mKey;
+        miraBadge.innerHTML = `
+          <div class="badge-name"><span style="color:#f6b96b;">💛 Mira</span><span>${mira.flatId}</span></div>
+          <div class="mini-bars">
+            <div class="mini-bar"><span style="width:${Math.round(mira.trust)}%;background:#f6b96b;"></span></div>
+          </div>
+        `;
+      }
+    } else {
+      miraRig.group.visible = false;
+      miraBadge.style.display = 'none';
+    }
 
     effects.update(dt);
     renderer.render(scene, camera);
   }
 
-  return { render, applyGraphics, triggerPowerFX, rebuildBuilding };
+  return {
+    render,
+    applyGraphics,
+    triggerPowerFX,
+    rebuildBuilding,
+    setMoveInput: (dir, active) => camCtrl.setMoveInput(dir, active),
+  };
 }

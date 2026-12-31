@@ -16,6 +16,8 @@ function buildInitialTenants() {
   return Object.values(TENANTS_DATA).map((t) => ({
     ...t,
     evicted: false,
+    packingUp: false,
+    hauntedTonight: false,
     mood: 'idle', // idle | walk | sit | sleep | scared | happy
     moodTimer: 0,
     activity: t.routine?.early?.activity || 'Settling in',
@@ -62,6 +64,9 @@ export function createInitialState() {
       corridorTapFixed: false,
     },
     completedHelps: {},
+    antiqueDecor: {},
+    reputation: 50,
+    lastUpkeepPaid: 0,
     flats: FLATS_DATA.map((f) => ({ ...f })),
     tenants: buildInitialTenants(),
     currentEvent: DAILY_EVENTS[0],
@@ -77,6 +82,10 @@ export function createInitialState() {
     log: [],
     showSettings: false,
     showJournal: false,
+    showCodex: false,
+    cameraMode: 'pov',
+    ridingElevator: false,
+    codexTab: 'basics',
     journalTab: 'flats', // flats | relationships | history | story
     journalFlatId: '1A',
     recordNotes: [],
@@ -94,6 +103,10 @@ export function createInitialState() {
     missedClueIds: [],
     morningWatchlist: [],
     lastTimeSlot: null,
+    comboWindows: {},
+    floorDecoys: {},
+    threatState: { countered: false, targetFlatId: '1A', targetFloor: 0 },
+    mira: { present: false, flatId: '1A', trust: 55, mood: 'walk', moodTimer: 0 },
     tutorial: {
       active: true,
       step: 0,
@@ -125,6 +138,8 @@ export function createStore() {
     state.flats = getAllFlatsForTier(state.buildingTier);
     state.repairs = { ...state.repairs, ...(saved.repairs || {}) };
     state.completedHelps = { ...(saved.completedHelps || {}) };
+    state.antiqueDecor = { ...(saved.antiqueDecor || {}) };
+    if (typeof saved.reputation === 'number') state.reputation = clamp(saved.reputation);
     state.maxEnergy = CONFIG.MAX_ENERGY + state.upgrades.energyCapLevel * 20;
     state.energy = state.maxEnergy;
     if (Array.isArray(saved.tenants)) {
@@ -150,6 +165,7 @@ export function createStore() {
         }
         if (match) {
           match.evicted = Boolean(st.evicted);
+          match.packingUp = Boolean(st.packingUp);
           match.flatId = st.flatId || match.flatId;
           match.alignmentKnown = Boolean(st.alignmentKnown);
           match.knownTraits = Array.isArray(st.knownTraits) ? [...st.knownTraits] : [];
@@ -208,6 +224,9 @@ export function createStore() {
     if (Array.isArray(saved.pinnedIds)) state.pinnedIds = [...saved.pinnedIds];
     if (saved.story && typeof saved.story === 'object') {
       state.story = { ...state.story, ...saved.story };
+    }
+    if (typeof saved.miraTrust === 'number') {
+      state.mira.trust = clamp(saved.miraTrust);
     }
     if (Array.isArray(saved.discoveredClues)) state.discoveredClues = [...saved.discoveredClues];
     if (Array.isArray(saved.missedClueIds)) state.missedClueIds = [...saved.missedClueIds];

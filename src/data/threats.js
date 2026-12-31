@@ -1,5 +1,5 @@
-// PHASE4_THREATS_DATA
-// Active threats that visit Gulmohar Mansion on later days.
+// PHASE8_STAGE2_THREATS_DATA
+// Active threats with interactive counterplay puzzles during live evenings.
 
 export const THREATS_DATA = [
   {
@@ -8,6 +8,11 @@ export const THREATS_DATA = [
     icon: '🏗️',
     description: 'Pressuring Mira to sell the block. Rent feels tighter (-10% rent today) until you prove the building is thriving.',
     modifiers: { rentMult: 0.9 },
+    counterMode: 'target_flat',
+    counterPowers: ['cold_spot', 'move_object'],
+    energyReward: 15,
+    counterHint: (ts) => `Cast Cold Spot or Move Object in ${ts.targetFlatId} to spook Rohan off.`,
+    counterSuccess: '🏗️ Rohan Sethi shivered and left early! (+15 Energy)',
   },
   {
     id: 'seeing_cat',
@@ -15,6 +20,11 @@ export const THREATS_DATA = [
     icon: '🐱',
     description: 'A stray tabby stares straight at your spectral glow. Tenants notice (+15% Suspicion gain tonight).',
     modifiers: { suspicionMult: 1.15 },
+    counterMode: 'any_flat',
+    counterPowers: ['ghostly_cat', 'creak'],
+    energyReward: 10,
+    counterHint: () => 'Cast Ghostly Cat (or Creak) anywhere to distract Milo.',
+    counterSuccess: '🐱 Milo trotted off chasing your distraction! Suspicion penalty cleared.',
   },
   {
     id: 'curious_child',
@@ -22,6 +32,11 @@ export const THREATS_DATA = [
     icon: '🔎',
     description: 'A visitor’s kid keeps asking why the stairwell is cold (+12% Suspicion, -10% Fear).',
     modifiers: { suspicionMult: 1.12, fearMult: 0.9 },
+    counterMode: 'target_flat',
+    counterPowers: ['creak', 'ghostly_cat'],
+    energyReward: 10,
+    counterHint: (ts) => `Cast Creak or Ghostly Cat in ${ts.targetFlatId} to playfully satisfy Aarav.`,
+    counterSuccess: '🔎 Aarav giggled and went back to his comics! Threat cleared.',
   },
   {
     id: 'ghost_hunter',
@@ -29,6 +44,11 @@ export const THREATS_DATA = [
     icon: '📡',
     description: 'Sweeping the corridor with an EMF meter! Suspicion rises 25% faster—keep powers subtle.',
     modifiers: { suspicionMult: 1.25 },
+    counterMode: 'other_floor',
+    counterPowers: ['flicker_lights', 'cold_spot'],
+    energyReward: 15,
+    counterHint: (ts) => `Dr. Sen is on Floor ${ts.targetFloor + 1}. Cast Flicker Lights or Cold Spot on another floor to bait him.`,
+    counterSuccess: '📡 Dr. Sen chased your false EMF reading to another floor! (+15 Energy)',
   },
   {
     id: 'rival_ghost',
@@ -36,5 +56,10 @@ export const THREATS_DATA = [
     icon: '👤',
     description: 'A territorial spirit siphons the building’s chill (-15% Energy regen tonight).',
     modifiers: { energyRegenMult: 0.85 },
+    counterMode: 'target_flat',
+    counterPowers: ['slam_door', 'whisper', 'move_object'],
+    energyReward: 25,
+    counterHint: (ts) => `Banish him in ${ts.targetFlatId} with Move Object, Whisper, or Slam Door.`,
+    counterSuccess: '👤 You banished the Old Watchman for the night! (+25 Energy reclaimed)',
   },
 ];

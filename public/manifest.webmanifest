@@ -1,0 +1,19 @@
+{
+  "name": "Ghost Landlord",
+  "short_name": "Ghost Landlord",
+  "description": "Haunt your own 3D cutaway apartment block—keep good tenants happy and scare off bad ones.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1528",
+  "theme_color": "#0d1528",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

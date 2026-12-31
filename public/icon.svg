@@ -1,0 +1,11 @@
+<!-- PHASE8_PWA_ICON -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0d1528" />
+  <circle cx="386" cy="116" r="46" fill="#dfe9ff" opacity="0.9" />
+  <rect x="96" y="186" width="320" height="240" rx="22" fill="#28324a" stroke="#593a3e" stroke-width="14" />
+  <rect x="136" y="226" width="96" height="90" rx="10" fill="#f6b96b" />
+  <rect x="280" y="226" width="96" height="90" rx="10" fill="#f6b96b" opacity="0.72" />
+  <path d="M256 142 c-46 0 -78 36 -78 84 v96 l26 -18 l26 18 l26 -18 l26 18 l26 -18 l26 18 v-96 c0 -48 -32 -84 -78 -84 z" fill="#6ff2e3" opacity="0.9" />
+  <circle cx="232" cy="216" r="10" fill="#0d1528" />
+  <circle cx="280" cy="216" r="10" fill="#0d1528" />
+</svg>

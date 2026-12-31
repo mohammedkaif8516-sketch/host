@@ -58,6 +58,16 @@ window.addEventListener('keydown', (e) => {
     });
   }
   if (e.key === 'f' || e.key === 'F') hud?.toggleFullscreen?.();
+  if (e.key === 'c' || e.key === 'C') {
+    store.update((st) => {
+      st.showCodex = !st.showCodex;
+    });
+  }
+  if (e.key === 'v' || e.key === 'V') {
+    store.update((st) => {
+      st.cameraMode = (st.cameraMode || 'pov') === 'pov' ? 'dollhouse' : 'pov';
+    });
+  }
   if (e.code === 'Space') {
     e.preventDefault();
     const s = store.getState();
@@ -77,6 +87,24 @@ function frame(now) {
 
   controller.tick(dt);
   sceneEngine.render(dt);
-  requestAnimationFrame(frame);
+  // Wire mobile/desktop on-screen Ghost POV float pad
+hudRoot.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button[data-move]');
+  if (b) sceneEngine.setMoveInput(b.dataset.move, true);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((evt) => {
+  hudRoot.addEventListener(evt, (e) => {
+    const b = e.target.closest?.('button[data-move]');
+    if (b) sceneEngine.setMoveInput(b.dataset.move, false);
+  });
+});
+
+requestAnimationFrame(frame);
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 }
 requestAnimationFrame(frame);

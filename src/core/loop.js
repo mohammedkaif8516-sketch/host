@@ -1,8 +1,9 @@
 import { CONFIG } from '../config.js';
 import { POWERS, ALL_POWER_IDS } from '../data/powers.js';
-import { REPAIRS_DATA, SECRET_HELPS_DATA } from '../data/economy.js';
+import { REPAIRS_DATA, SECRET_HELPS_DATA, ANTIQUE_DECOR_DATA } from '../data/economy.js';
 import { EXPANSION_TIERS, SPECIAL_ZONES, getAllFlatsForTier } from '../data/flats.js';
 import { EXPANSION_TENANTS_POOL, EXPANSION_RELATIONSHIPS } from '../data/expansionTenants.js';
+import { findCombo } from '../data/combos.js';
 import { CHAPTERS, ENDINGS } from '../data/chapters.js';
 import { THREATS_DATA } from '../data/threats.js';
 import { DAILY_EVENTS } from '../data/events.js';
@@ -41,6 +42,7 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
       const diff = getDiff(s);
       let rent = 0;
       s.tenants.forEach((t) => {
+        t.hauntedTonight = false;
         if (!t.evicted) {
           const flat = s.flats.find((f) => f.id === t.flatId);
           const mult = flat ? flat.rentMultiplier : 1;
@@ -53,17 +55,41 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
           rent += Math.round(CONFIG.BASE_RENT * mult * (1 + repairRentBonus + lobbyBonus) * diff.rentMult * threatRentMult);
         }
       });
-      s.rentBank += rent;
+      const repMult = 0.9 + ((s.reputation ?? 50) / 100) * 0.25;
+      rent = Math.round(rent * repMult);
+
+      const occupiedCount = s.tenants.filter((t) => !t.evicted).length;
+      const vacantCount = Math.max(0, s.flats.length - occupiedCount);
+      const upkeep = occupiedCount * 1500 + vacantCount * 2500;
+      s.rentBank = Math.max(0, s.rentBank + rent - upkeep);
       s.lastRentCollected = rent;
+      s.lastUpkeepPaid = upkeep;
       s.phase = 'evening';
       s.timeLeft = CONFIG.DAY_LENGTH_SECONDS;
       s.lastTimeSlot = 'early';
+      const pickFlat = s.flats[(s.day - 1) % s.flats.length] || s.flats[0];
+      const devFlat = s.specialZones?.lobby ? 'LOBBY' : '1A';
+      const miraVisits = s.day === 1 || s.day === 2 || s.day === 4 || s.day === 5 || (s.day > 5 && s.day % 2 === 0);
+      s.mira.present = miraVisits;
+      s.mira.flatId = s.specialZones?.lobby ? 'LOBBY' : '1A';
+      s.mira.mood = 'walk';
+      s.mira.moodTimer = 0;
+
+      s.threatState = {
+        countered: false,
+        targetFlatId: s.activeThreat?.id === 'greedy_developer' ? devFlat : pickFlat?.id || '1A',
+        targetFloor: pickFlat?.floor || 0,
+      };
       const spawned = spawnCluesForSlot(s, 'early');
       spawned.forEach((c) => {
         if (c.soundKind) audio.playClueSound(c.soundKind);
       });
       s.timeScale = 1;
-      s.maxEnergy = CONFIG.MAX_ENERGY + s.upgrades.energyCapLevel * 20;
+      const decorMaxBonus = ANTIQUE_DECOR_DATA.reduce(
+        (acc, d) => acc + (s.antiqueDecor?.[d.id] ? d.maxEnergyBonus : 0),
+        0
+      );
+      s.maxEnergy = CONFIG.MAX_ENERGY + s.upgrades.energyCapLevel * 20 + decorMaxBonus;
       s.energy = s.maxEnergy;
       ALL_POWER_IDS.forEach((id) => {
         s.cooldowns[id] = 0;
@@ -85,14 +111,43 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
         s.tenants.forEach((t) => {
           if (t.evicted) return;
           // Evict bad tenant if fear is high enough and comfort is low
-          if (t.alignment === 'bad' && t.meters.fear >= 85) {
+          if (t.alignment === 'bad' && t.packingUp) {
             t.evicted = true;
+            t.packingUp = false;
             bonusEnergy += 40;
-            onToast(`${t.name} packed up and fled Gulmohar Mansion!`);
+            s.reputation = clamp((s.reputation ?? 50) + 8);
+            onToast(`${t.name} finished packing and left Gulmohar Mansion! (+8 Rep)`);
+          } else if (t.alignment === 'bad' && t.meters.fear >= 85) {
+            t.packingUp = true;
+            onToast(`📦 ${t.name} is packing their bags! One final night before they move out.`);
           }
-          // Natural overnight settling
-          t.meters.suspicion = clamp(t.meters.suspicion - 8);
+          if (t.meters.suspicion >= 60) {
+            s.reputation = clamp((s.reputation ?? 50) - 6);
+          } else if (t.alignment === 'good' && t.meters.comfort >= 70) {
+            s.reputation = clamp((s.reputation ?? 50) + 2);
+          }
+          // Calm-night vs. Gossip-floor Suspicion decay
+          const tFlat = s.flats.find((f) => f.id === t.flatId);
+          const gossipOnFloor =
+            tFlat &&
+            s.tenants.some((other) => {
+              if (other.id === t.id || other.evicted) return false;
+              const oFlat = s.flats.find((f) => f.id === other.flatId);
+              return oFlat && oFlat.floor === tFlat.floor && (other.personalityIds || []).includes('gossip');
+            });
+
+          if (gossipOnFloor) {
+            if (t.hauntedTonight) t.meters.suspicion = clamp(t.meters.suspicion + 3);
+          } else if (!t.hauntedTonight) {
+            t.meters.suspicion = clamp(t.meters.suspicion - 12);
+          } else {
+            t.meters.suspicion = clamp(t.meters.suspicion - 6);
+          }
           t.meters.fear = clamp(t.meters.fear - 6);
+          const festBonus = s.currentEvent?.modifiers?.nightlyComfortBonus || 0;
+          if (festBonus > 0) {
+            t.meters.comfort = clamp(t.meters.comfort + festBonus);
+          }
           const repairComfort = REPAIRS_DATA.reduce(
             (acc, r) => acc + (s.repairs?.[r.id] ? r.nightlyComfort : 0),
             0
@@ -188,7 +243,7 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
             goodTenants.length > 0
               ? goodTenants.reduce((acc, t) => acc + t.meters.comfort, 0) / goodTenants.length
               : 0;
-          if (avgGoodComfort < 50 || s.rentBank < 15000) {
+          if (avgGoodComfort < 50 || s.rentBank < 15000 || (s.mira?.trust ?? 55) < 35) {
             s.story.endingId = ENDINGS.wrecking_ball.id;
           } else if (s.story.willChoice === 'reveal') {
             s.story.endingId = ENDINGS.shared_legacy.id;
@@ -228,8 +283,16 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
       return;
     }
     const pLevel = (s.powerLevels?.[powerId] || 1);
-    const effectiveCost = Math.max(4, Math.round(power.cost * (1 - (pLevel - 1) * 0.12)));
-    const effectiveCd = Math.max(2, +(power.cooldown * (1 - (pLevel - 1) * 0.1)).toFixed(1));
+    const flickerMod = powerId === 'flicker_lights' ? (s.currentEvent?.modifiers?.flickerCostMult ?? 1) : 1;
+    const effectiveCost = Math.max(4, Math.round(power.cost * (1 - (pLevel - 1) * 0.12) * flickerMod));
+    const decorCdRed = ANTIQUE_DECOR_DATA.reduce(
+      (acc, d) => acc + (s.antiqueDecor?.[d.id] ? d.cooldownReduction : 0),
+      0
+    );
+    const effectiveCd = Math.max(
+      2,
+      +(power.cooldown * (1 - (pLevel - 1) * 0.1) * (1 - decorCdRed)).toFixed(1)
+    );
     if (s.energy < effectiveCost) {
       audio.playUI('error');
       onToast('Not enough Ghost Energy.');
@@ -247,7 +310,95 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
       st.energy = Math.max(0, st.energy - effectiveCost);
       st.cooldowns[powerId] = effectiveCd;
 
+      // Mira 3D presence reactions (gentle vs harsh powers + Day 4 physical Second Will reveal)
+      if (st.mira?.present && st.selectedFlatId === st.mira.flatId) {
+        if (st.day >= 4 && !st.story?.willChoice && (powerId === 'knock' || powerId === 'move_object')) {
+          st.story.willChoice = 'reveal';
+          st.mira.trust = clamp(st.mira.trust + 10);
+          st.mira.mood = 'happy';
+          st.mira.moodTimer = 4.0;
+          st.socialHistory.push({
+            day: st.day,
+            text: 'You nudged the Second Will out of the fuse box right at Mira’s feet!',
+          });
+          audio.playComboChime();
+          onToast('📜 The Second Will slid right to Mira’s feet! Choice set to REVEAL (+10 Mira Trust).');
+        } else if (powerId === 'creak' || powerId === 'ghostly_cat') {
+          st.mira.trust = clamp(st.mira.trust + 12);
+          st.mira.mood = 'happy';
+          st.mira.moodTimer = 3.5;
+          onToast('💛 Mira pauses and smiles—she feels a warm, familiar presence (+12 Mira Trust).');
+        } else if (['cold_spot', 'move_object', 'slam_door', 'whisper'].includes(powerId)) {
+          st.mira.trust = clamp(st.mira.trust - 14);
+          st.mira.mood = 'scared';
+          st.mira.moodTimer = 3.5;
+          onToast('😟 Mira shivers and steps back—she worries the building is unsafe (-14 Mira Trust).');
+        }
+      }
+
+      // Interactive Threat Counterplay check
+      if (st.activeThreat && !st.threatState?.countered) {
+        const th = st.activeThreat;
+        const ts = st.threatState || { targetFlatId: '1A', targetFloor: 0 };
+        const castFlat = st.flats.find((f) => f.id === st.selectedFlatId);
+        const powerOk = (th.counterPowers || []).includes(powerId);
+        let locOk = false;
+        if (th.counterMode === 'any_flat') locOk = true;
+        else if (th.counterMode === 'target_flat') locOk = st.selectedFlatId === ts.targetFlatId;
+        else if (th.counterMode === 'other_floor') locOk = castFlat && castFlat.floor !== ts.targetFloor;
+
+        if (powerOk && locOk) {
+          st.threatState.countered = true;
+          st.energy = Math.min(st.maxEnergy, st.energy + (th.energyReward || 0));
+          audio.playComboChime();
+          onToast(th.counterSuccess || `${th.name} countered!`);
+        }
+      }
+
+      if (st.selectedFlatId === 'ELEVATOR') {
+        if (powerId === 'flicker_lights') {
+          st.tenants.forEach((t) => {
+            if (!t.evicted && t.alignment === 'bad') {
+              t.meters.fear = clamp(t.meters.fear + 10);
+              t.meters.suspicion = clamp(t.meters.suspicion + 3);
+            }
+          });
+          onToast('🛗 Elevator lights strobed! Bad tenants in the block felt a chill (+10 Fear).');
+        } else if (powerId === 'cold_spot' || powerId === 'slam_door' || powerId === 'move_object') {
+          st.tenants.forEach((t) => {
+            if (!t.evicted && t.alignment === 'bad') {
+              t.meters.fear = clamp(t.meters.fear + 14);
+              t.meters.suspicion = clamp(t.meters.suspicion + 5);
+            }
+          });
+          onToast('🛗 You stalled the elevator mid-shaft! Rattled bad tenants (+14 Fear).');
+        } else {
+          st.tenants.forEach((t) => {
+            if (t.evicted) return;
+            if (t.alignment === 'good') t.meters.comfort = clamp(t.meters.comfort + 4);
+            else t.meters.fear = clamp(t.meters.fear + 6);
+          });
+          onToast(`🛗 Your ${power.name} echoed through the elevator shaft.`);
+        }
+        return;
+      }
+
       if (!tenant) {
+        if (powerId === 'knock' || powerId === 'move_object') {
+          const flatObj = st.flats.find((f) => f.id === st.selectedFlatId);
+          if (flatObj) {
+            st.floorDecoys[flatObj.floor] = 12;
+            st.tenants.forEach((other) => {
+              if (other.evicted) return;
+              const oFlat = st.flats.find((f) => f.id === other.flatId);
+              if (oFlat && oFlat.floor === flatObj.floor) {
+                other.meters.suspicion = clamp(other.meters.suspicion - 6);
+              }
+            });
+            onToast(`🎭 Empty-Room Decoy on Floor ${flatObj.floor + 1}! Neighbours distracted (-6 Suspicion, -35% Suspicion for 12s).`);
+            return;
+          }
+        }
         onToast(`You used ${power.name} in vacant Flat ${st.selectedFlatId}.`);
         return;
       }
@@ -277,7 +428,7 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
       } else {
         dFear = Math.round(dFear * lvlMult);
         dComfort = Math.round(dComfort * (react.comfort ?? 1));
-        const threatFear = st.activeThreat?.modifiers?.fearMult ?? 1;
+        const threatFear = st.threatState?.countered ? 1 : (st.activeThreat?.modifiers?.fearMult ?? 1);
         dFear = Math.round(
           dFear *
             (react.fear ?? 1) *
@@ -298,14 +449,35 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
             routine.suspMult *
             mem.suspMult *
             pProf.suspMult *
-            (st.activeThreat?.modifiers?.suspicionMult ?? 1)
+            (st.threatState?.countered ? 1 : (st.activeThreat?.modifiers?.suspicionMult ?? 1))
         );
       }
 
+      // Apply active Floor Decoy suspicion reduction
+      const targetFlatObj = st.flats.find((f) => f.id === st.selectedFlatId);
+      if (targetFlatObj && (st.floorDecoys?.[targetFlatObj.floor] || 0) > 0) {
+        dSusp = Math.round(dSusp * 0.65);
+      }
+
+      // Check for 2-power Haunt Combo within 8s window
+      const prevWin = st.comboWindows?.[st.selectedFlatId];
+      const combo = prevWin && prevWin.timeLeft > 0 ? findCombo(prevWin.powerId, powerId, tenant.alignment) : null;
+      if (combo) {
+        dFear = Math.round(dFear * combo.fearMult);
+        dSusp = Math.round(dSusp * combo.suspMult) + (combo.extraSusp || 0);
+        dComfort += combo.extraComfort || 0;
+        delete st.comboWindows[st.selectedFlatId];
+        audio.playComboChime();
+        onToast(combo.note);
+      } else {
+        st.comboWindows[st.selectedFlatId] = { powerId, timeLeft: 8 };
+      }
+
+      tenant.hauntedTonight = true;
       tenant.meters.comfort = clamp(tenant.meters.comfort + dComfort);
       tenant.meters.fear = clamp(tenant.meters.fear + dFear);
       tenant.meters.suspicion = clamp(tenant.meters.suspicion + dSusp);
-      tenant.mood = dComfort > 0 ? 'happy' : 'scared';
+      tenant.mood = combo?.forceMood || (dComfort > 0 ? 'happy' : 'scared');
       tenant.moodTimer = 3.2;
 
       recordMemory(tenant, powerId, st.day, routine.slot);
@@ -373,7 +545,7 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
 
   function tick(dt) {
     const s = store.getState();
-    if (s.phase !== 'evening' || s.timeScale === 0 || s.showJournal) return;
+    if (s.phase !== 'evening' || s.timeScale === 0 || s.showJournal || s.showCodex) return;
 
     const scaledDt = dt * s.timeScale;
     const diff = getDiff(s);
@@ -381,10 +553,19 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
 
     store.update((st) => {
       st.timeLeft = Math.max(0, st.timeLeft - scaledDt);
-      const threatRegen = st.activeThreat?.modifiers?.energyRegenMult ?? 1;
+      const threatRegen = st.threatState?.countered ? 1 : (st.activeThreat?.modifiers?.energyRegenMult ?? 1);
       const basementMult = st.specialZones?.basement ? 1.15 : 1;
+      const decorRegenBonus = ANTIQUE_DECOR_DATA.reduce(
+        (acc, d) => acc + (st.antiqueDecor?.[d.id] ? d.energyRegenBonus : 0),
+        0
+      );
       const regen =
-        CONFIG.ENERGY_REGEN_PER_SEC * diff.energyRegenMult * (mods.energyRegenMult ?? 1) * threatRegen * basementMult;
+        CONFIG.ENERGY_REGEN_PER_SEC *
+        diff.energyRegenMult *
+        (mods.energyRegenMult ?? 1) *
+        threatRegen *
+        basementMult *
+        (1 + decorRegenBonus);
       st.energy = Math.min(st.maxEnergy, st.energy + regen * scaledDt);
 
       ALL_POWER_IDS.forEach((id) => {
@@ -400,6 +581,19 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
         newlySpawned.forEach((c) => {
           if (c.soundKind) audio.playClueSound(c.soundKind);
         });
+      }
+      // Tick combo windows & floor decoys
+      Object.keys(st.comboWindows || {}).forEach((fid) => {
+        st.comboWindows[fid].timeLeft -= scaledDt;
+        if (st.comboWindows[fid].timeLeft <= 0) delete st.comboWindows[fid];
+      });
+      Object.keys(st.floorDecoys || {}).forEach((fl) => {
+        st.floorDecoys[fl] -= scaledDt;
+        if (st.floorDecoys[fl] <= 0) delete st.floorDecoys[fl];
+      });
+      if (st.mira?.present && st.mira.moodTimer > 0) {
+        st.mira.moodTimer -= scaledDt;
+        if (st.mira.moodTimer <= 0) st.mira.mood = 'walk';
       }
       tickPersonalityComfort(st, scaledDt);
       st.tenants.forEach((t) => {
@@ -598,6 +792,29 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
       onBuildingChanged?.();
       onToast(`Unlocked ${z.icon} ${z.name} (${z.bonusText})!`);
     },
+    buyAntiqueDecor(decorId) {
+      const s = store.getState();
+      const d = ANTIQUE_DECOR_DATA.find((x) => x.id === decorId);
+      if (!d || s.antiqueDecor?.[decorId] || s.rentBank < d.costRent) {
+        audio.playUI('error');
+        return;
+      }
+      audio.playUI('click');
+      store.update(
+        (st) => {
+          st.rentBank -= d.costRent;
+          st.antiqueDecor[decorId] = true;
+          st.reputation = clamp((st.reputation ?? 50) + (d.reputationBonus || 0));
+          const decorMaxBonus = ANTIQUE_DECOR_DATA.reduce(
+            (acc, item) => acc + (st.antiqueDecor?.[item.id] ? item.maxEnergyBonus : 0),
+            0
+          );
+          st.maxEnergy = CONFIG.MAX_ENERGY + st.upgrades.energyCapLevel * 20 + decorMaxBonus;
+        },
+        { save: true }
+      );
+      onToast(`Placed ${d.icon} ${d.name} (${d.bonusText})!`);
+    },
     buyRepair,
     doSecretHelp,
     unlockPower,
@@ -697,6 +914,18 @@ export function createGameController(store, { onToast, onPowerFX, onBuildingChan
         },
         { save: true }
       );
+    },
+    toggleRideElevator() {
+      audio.playUI('click');
+      store.update((st) => {
+        st.ridingElevator = !st.ridingElevator;
+        if (st.ridingElevator) {
+          st.cameraMode = 'pov';
+        }
+      });
+      if (store.getState().ridingElevator) {
+        onToast('🛗 Riding the elevator! Move with WASD/pad or click Exit to step out.');
+      }
     },
     enterEndlessMode() {
       audio.playUI('click');

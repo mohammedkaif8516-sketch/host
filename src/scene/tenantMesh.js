@@ -65,6 +65,8 @@ export function createTenantMesh(tenantData) {
     walkPhase += dt * (mood === 'scared' ? 14 : 4.2);
 
     // Reset transforms
+    group.rotation.x = 0;
+    group.rotation.z = 0;
     head.rotation.set(0, 0, 0);
     leftArm.rotation.set(0, 0, 0);
     rightArm.rotation.set(0, 0, 0);
@@ -86,8 +88,9 @@ export function createTenantMesh(tenantData) {
       leftLeg.rotation.x = -1.2;
       rightLeg.rotation.x = -1.2;
     } else if (mood === 'sleep') {
-      group.rotation.z = Math.PI / 2;
-      group.position.y = roomBaseY + 0.32;
+      group.rotation.x = -Math.PI / 2;
+      group.rotation.y = 0;
+      group.position.set(roomCenterX - 1.35, roomBaseY + 0.62, roomZ - 0.55);
       return;
     } else {
       // Gentle walk patrol inside the flat

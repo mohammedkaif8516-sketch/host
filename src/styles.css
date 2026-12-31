@@ -490,6 +490,55 @@ body,
   font-weight: 700;
 }
 
+.pov-reticle {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1.5px solid rgba(111, 242, 227, 0.85);
+  box-shadow: 0 0 8px rgba(111, 242, 227, 0.65);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.pov-pad {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: 92px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: rgba(13, 21, 40, 0.72);
+  border: 1px solid rgba(111, 242, 227, 0.25);
+  border-radius: 12px;
+  padding: 6px;
+  z-index: 12;
+}
+
+.pov-row {
+  display: flex;
+  gap: 5px;
+}
+
+.pov-btn {
+  min-width: 38px;
+  height: 34px;
+  padding: 0 6px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* PHASE10_HOTEL_THEME */
+.hud-card,
+.modal-card {
+  border-color: rgba(212, 175, 106, 0.34);
+}
+
 @media (max-width: 640px) {
   #hud-root {
     padding: 8px;

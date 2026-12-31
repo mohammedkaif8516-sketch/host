@@ -1,7 +1,10 @@
 import { CONFIG } from '../config.js';
 import { POWERS, ALL_POWER_IDS } from '../data/powers.js';
-import { REPAIRS_DATA, SECRET_HELPS_DATA } from '../data/economy.js';
+import { REPAIRS_DATA, SECRET_HELPS_DATA, ANTIQUE_DECOR_DATA } from '../data/economy.js';
 import { EXPANSION_TIERS, SPECIAL_ZONES } from '../data/flats.js';
+import { HAUNT_COMBOS } from '../data/combos.js';
+import { THREATS_DATA } from '../data/threats.js';
+import { DAILY_EVENTS } from '../data/events.js';
 import { CHAPTERS, ENDINGS } from '../data/chapters.js';
 import { PERSONALITIES } from '../data/personalities.js';
 import { computePairStatus } from '../core/social.js';
@@ -110,7 +113,7 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
                   (t) => `
                 <div class="list-row">
                   <span><strong>${t.name}</strong> (${t.flatId}) — ${t.evicted ? 'Moved Out' : t.role}</span>
-                  <span class="tag">${t.evicted ? 'Vacant' : `Comfort ${t.meters.comfort}%`}</span>
+                  <span class="tag">${t.evicted ? 'Vacant' : `Comfort ${Math.round(t.meters.comfort)}%`}</span>
                 </div>
                 ${!t.evicted ? `<p>"${t.complaints[(s.day - 1) % t.complaints.length]}"</p>` : ''}
               `
@@ -131,13 +134,14 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
           <div class="modal-card">
             <h2>Day ${s.day} — Night Summary</h2>
             <div class="list-box">
-              <div class="list-row"><span>Rent Collected</span><strong>₹${s.lastRentCollected.toLocaleString('en-IN')}</strong></div>
+              <div class="list-row"><span>Room Tariffs & Tips</span><strong>₹${s.lastRentCollected.toLocaleString('en-IN')}</strong></div>
+              <div class="list-row"><span>Housekeeping & Upkeep</span><strong style="color:var(--suspicion);">-₹${(s.lastUpkeepPaid || 0).toLocaleString('en-IN')}</strong></div>
               <div class="list-row"><span>Rent Bank</span><strong>₹${s.rentBank.toLocaleString('en-IN')}</strong></div>
               <div class="list-row"><span>Ghost Energy Earned</span><strong>+${s.lastEnergyEarned}</strong></div>
               <div class="list-row"><span>Energy Bank</span><strong>${s.energyBank}</strong></div>
             </div>
             <div class="list-box">
-              <div class="list-row"><strong>Building Expansion (${s.flats.length}/16 Flats)</strong><span class="tag">Growth</span></div>
+              <div class="list-row"><strong>Hotel Wings (${s.flats.length}/16 Suites)</strong><span class="tag">Growth</span></div>
               ${(() => {
                 const next = EXPANSION_TIERS.find((t) => t.tier === (s.buildingTier || 0) + 1);
                 return next
@@ -149,7 +153,7 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
               ).join('')}
             </div>
             <div class="list-box">
-              <div class="list-row"><strong>Building Repairs (Rent ₹)</strong><span class="tag">Economy</span></div>
+              <div class="list-row"><strong>Hotel Maintenance (Tariff ₹)</strong><span class="tag">Economy</span></div>
               ${REPAIRS_DATA.map(
                 (r) => `
                 <div class="list-row">
@@ -186,6 +190,18 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
                     </button>
                   </div>`;
               }).join('')}
+            </div>
+            <div class="list-box">
+              <div class="list-row"><strong>Antique Decor (Rent ₹ → Ghost Power)</strong><span class="tag">Vintage</span></div>
+              ${ANTIQUE_DECOR_DATA.map(
+                (d) => `
+                <div class="list-row">
+                  <span>${d.icon} ${d.name} <span style="color:var(--text-muted);font-size:11px;">(${d.bonusText})</span></span>
+                  <button class="btn" data-buy-decor="${d.id}" ${s.antiqueDecor?.[d.id] || s.rentBank < d.costRent ? 'disabled' : ''}>
+                    ${s.antiqueDecor?.[d.id] ? 'Placed' : `₹${d.costRent.toLocaleString('en-IN')}`}
+                  </button>
+                </div>`
+              ).join('')}
             </div>
             <div class="list-box">
               <div class="list-row"><strong>Secret Helps (Good Tenants)</strong><span class="tag">Kindness</span></div>
@@ -361,7 +377,7 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
                 </div>
                 <p><strong>Traits:</strong> ${flatTenant.knownPersonalities?.length ? flatTenant.knownPersonalities.map((id) => PERSONALITIES[id]?.label || id).join(', ') : 'Observe to uncover'}</p>
                 <p><strong>Fears:</strong> ${(flatTenant.fears || []).join(', ')} · <strong>Likes:</strong> ${(flatTenant.likes || []).join(', ')}</p>
-                <div class="rel-metrics"><span>😊 Comfort ${flatTenant.meters.comfort}</span><span>😱 Fear ${flatTenant.meters.fear}</span><span>🕵️ Suspicion ${flatTenant.meters.suspicion}</span></div>
+                <div class="rel-metrics"><span>😊 Comfort ${Math.round(flatTenant.meters.comfort)}</span><span>😱 Fear ${Math.round(flatTenant.meters.fear)}</span><span>🕵️ Suspicion ${Math.round(flatTenant.meters.suspicion)}</span></div>
               </div>`
             : ''
         }
@@ -508,6 +524,142 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
 
     const journalHTML = s.showJournal ? buildJournalWebHTML() : '';
 
+    function buildCodexHTML() {
+      const cTab = s.codexTab || 'basics';
+
+      const basicsHTML = `
+        <div class="list-box">
+          <div class="list-row"><strong>Core Loop</strong><span class="tag">3 Phases</span></div>
+          <p>• <strong>Morning Report:</strong> Review daily weather/events, active threats, tenant complaints, and up to 3 watchlist tips.</p>
+          <p>• <strong>Live Evening:</strong> Tap a flat or prop, then cast haunting powers. Pause (Space) or adjust speed (0.5× / 1× / 2×) anytime.</p>
+          <p>• <strong>Night Summary:</strong> Spend Rent (₹) on repairs, Antique Decor, and expansions; spend Ghost Energy on new powers, upgrades, and Secret Helps.</p>
+        </div>
+        <div class="list-box">
+          <div class="list-row"><strong>Meters & Win/Loss Rules</strong><span class="tag">Balance</span></div>
+          <p>• <strong>😊 Comfort:</strong> Keep Good tenants comfortable so they stay happy and boost Building Reputation.</p>
+          <p>• <strong>😱 Fear:</strong> Push Bad tenants to <strong>85+ Fear</strong> to make them start <strong>📦 Packing Up</strong> (they leave the following night for +40 Energy & +8 Rep).</p>
+          <p>• <strong>🕵️ Suspicion:</strong> If any tenant reaches <strong>100 Suspicion</strong>, you are exposed and the run ends.</p>
+          <p>• <strong>💛 Mira’s Trust:</strong> Your daughter visits in 3D on key evenings. Gentle powers (Creak, Ghostly Cat) raise her Trust; harsh powers spook her. Keep Trust ≥ 35% and decide the <strong>Second Will</strong> on Day 4+.</p>
+        </div>
+      `;
+
+      const powersHTML = `
+        <div class="list-box">
+          <div class="list-row"><strong>All 9 Haunting Powers</strong><span class="tag">Up to Lv.3</span></div>
+          ${ALL_POWER_IDS.map((pid) => {
+            const p = POWERS[pid];
+            return `<p><strong>${p.icon} ${p.name} [${p.hotkey}]</strong> — ${p.cost}E · ${p.cooldown}s CD · ${p.description}</p>`;
+          }).join('')}
+        </div>
+        <div class="list-box">
+          <div class="list-row"><strong>Haunt Combos (Within 8s) & Decoys</strong><span class="tag">Tactics</span></div>
+          ${HAUNT_COMBOS.map(
+            (c) =>
+              `<p><strong>⚡ ${c.name}:</strong> ${POWERS[c.first]?.name || c.first} → ${POWERS[c.second]?.name || c.second} — ${c.note.replace(/^[^:]+:\s*/, '')}</p>`
+          ).join('')}
+          <p><strong>🎭 Empty-Room Decoy:</strong> Cast <em>Knock</em> or <em>Move Object</em> in a vacant flat to drop floor Suspicion by 6 and cut Suspicion gain by 35% for 12s.</p>
+        </div>
+      `;
+
+      const personalitiesHTML = `
+        <div class="list-box">
+          <div class="list-row"><strong>Observation & Memory</strong><span class="tag">Rules</span></div>
+          <p>• Click <strong>👁 Observe [O]</strong> on a flat to reveal a tenant’s 2–3 personalities, habits, and Good/Bad alignment.</p>
+          <p>• <strong>Habituation:</strong> Repeating the same power on a tenant reduces Fear and spikes Suspicion—mix powers!</p>
+          <p>• <strong>Gossip Floors:</strong> Suspicion decays -12 on calm nights, but will not decay if a <em>Gossip</em> lives on the same floor.</p>
+        </div>
+        <div class="list-box">
+          <div class="list-row"><strong>12 Adult Personalities</strong><span class="tag">Traits</span></div>
+          ${Object.values(PERSONALITIES)
+            .map((p) => `<p><strong>${p.label}:</strong> ${p.summary}</p>`)
+            .join('')}
+        </div>
+      `;
+
+      const relationshipsHTML = `
+        <div class="list-box">
+          <div class="list-row"><strong>Visual Clues & Evidence</strong><span class="tag">No Memorising</span></div>
+          <p>• Pulsing golden markers appear inside flats for behaviours, objects, body language, and sounds. Tap them (or cast a checking power like <em>Cold Spot</em>) to auto-save dated clues to the Record Book.</p>
+          <p>• <strong>Evidence Levels:</strong> Unknown → Something’s off → Likely → Proven. <strong>False Clues</strong> are crossed out once explained.</p>
+          <p>• <strong>Loyalty:</strong> Starts Unknown and updates to <em>Seems loyal</em>, <em>Suspicious</em>, or <em>Caught cheating</em> only as clues accumulate.</p>
+          <p>• <strong>Interventions:</strong> Use Energy in the Record Book to Expose/Protect secrets, Calm fights, or Bring couples together.</p>
+        </div>
+        <div class="list-box">
+          <div class="list-row"><strong>17 Relationship Types</strong><span class="tag">Web</span></div>
+          <p>${Object.values(RELATIONSHIP_TYPES).map((r) => r.label).join(' · ')}</p>
+        </div>
+      `;
+
+      const threatsHTML = `
+        <div class="list-box">
+          <div class="list-row"><strong>5 Active Threats & Counterplay</strong><span class="tag">Puzzles</span></div>
+          ${THREATS_DATA.map(
+            (t) =>
+              `<p><strong>${t.icon} ${t.name}:</strong> ${t.description} <span style="color:var(--accent-ghost);">Counter: ${t.counterHint({ targetFlatId: 'target flat', targetFloor: 0 })}</span></p>`
+          ).join('')}
+        </div>
+        <div class="list-box">
+          <div class="list-row"><strong>Weather & Festival Nights</strong><span class="tag">Atmosphere</span></div>
+          ${DAILY_EVENTS.map((e) => `<p><strong>${e.title}:</strong> ${e.description}</p>`).join('')}
+        </div>
+      `;
+
+      const economyHTML = `
+        <div class="list-box">
+          <div class="list-row"><strong>Upkeep & Reputation</strong><span class="tag">Cash Flow</span></div>
+          <p>• Daily upkeep is ₹1,500 per occupied flat and ₹2,500 per vacant flat. Keep flats filled with Good tenants!</p>
+          <p>• <strong>⭐ Reputation (0–100):</strong> Boosts total Rent up to +15%. Rises when you evict Bad tenants cleanly or place Antique Decor.</p>
+        </div>
+        <div class="list-box">
+          <div class="list-row"><strong>Expansion (4 → 16 Flats) & Special Zones</strong><span class="tag">Growth</span></div>
+          ${EXPANSION_TIERS.map((t) => `<p><strong>${t.name}</strong> — ₹${t.costRent.toLocaleString('en-IN')}</p>`).join('')}
+          ${SPECIAL_ZONES.map((z) => `<p><strong>${z.icon} ${z.name}</strong> (${z.bonusText}) — ₹${z.costRent.toLocaleString('en-IN')}</p>`).join('')}
+        </div>
+        <div class="list-box">
+          <div class="list-row"><strong>Repairs, Antique Decor & Secret Helps</strong><span class="tag">Upgrades</span></div>
+          ${REPAIRS_DATA.map((r) => `<p><strong>${r.name}</strong> (₹${r.costRent.toLocaleString('en-IN')}): ${r.description}</p>`).join('')}
+          ${ANTIQUE_DECOR_DATA.map((d) => `<p><strong>${d.icon} ${d.name}</strong> (₹${d.costRent.toLocaleString('en-IN')}): ${d.bonusText}</p>`).join('')}
+        </div>
+      `;
+
+      return `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <div class="list-row">
+              <h2>📚 Grand Gulmohar Hotel Codex</h2>
+              <span class="tag">Paused</span>
+            </div>
+            <div class="segmented" style="flex-wrap:wrap;">
+              <button class="btn ${cTab === 'basics' ? 'active' : ''}" data-codex-tab="basics">How to Play</button>
+              <button class="btn ${cTab === 'powers' ? 'active' : ''}" data-codex-tab="powers">Powers & Combos</button>
+              <button class="btn ${cTab === 'personalities' ? 'active' : ''}" data-codex-tab="personalities">Personalities</button>
+              <button class="btn ${cTab === 'relationships' ? 'active' : ''}" data-codex-tab="relationships">Clues & Bonds</button>
+              <button class="btn ${cTab === 'threats' ? 'active' : ''}" data-codex-tab="threats">Threats & Weather</button>
+              <button class="btn ${cTab === 'economy' ? 'active' : ''}" data-codex-tab="economy">Building & Economy</button>
+            </div>
+            ${
+              cTab === 'basics'
+                ? basicsHTML
+                : cTab === 'powers'
+                ? powersHTML
+                : cTab === 'personalities'
+                ? personalitiesHTML
+                : cTab === 'relationships'
+                ? relationshipsHTML
+                : cTab === 'threats'
+                ? threatsHTML
+                : economyHTML
+            }
+            <div class="modal-actions">
+              <button class="btn btn-primary" data-action="close-codex">Close</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const codexHTML = s.showCodex ? buildCodexHTML() : '';
+
     const settingsHTML = s.showSettings
       ? `
         <div class="modal-backdrop">
@@ -580,12 +732,24 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
         <div class="pill-group hud-interactive">
           <div class="hud-card stat-chip"><span class="label">Day</span> ${s.day}${s.story?.endlessMode ? ' <span class="tag">∞ Endless</span>' : ''}</div>
           <div class="hud-card stat-chip"><span class="label">₹</span> ${s.rentBank.toLocaleString('en-IN')}</div>
+          <div class="hud-card stat-chip" title="Mira's trust in keeping Gulmohar Mansion"><span class="label">💛 Mira</span> ${Math.round(s.mira?.trust ?? 55)}%</div>
+          <div class="hud-card stat-chip" title="Hotel Star Rating & Reputation (boosts room tariffs and attracts VIP guests)"><span class="label">★ ${(1 + ((s.reputation ?? 50) / 100) * 4).toFixed(1)}</span> <span style="font-size:11px;color:var(--text-muted);">(${Math.round(s.reputation ?? 50)})</span></div>
           <div class="hud-card stat-chip">
             <span class="label">👻</span>
-            <div class="energy-bar-wrap"><div class="energy-bar-fill" style="width:${energyPct}%"></div></div>
-            <span>${Math.floor(s.energy)}/${s.maxEnergy}</span>
+            <div class="energy-bar-wrap"><div class="energy-bar-fill" data-live="energy-bar" style="width:${energyPct}%"></div></div>
+            <span data-live="energy-text">${Math.floor(s.energy)}/${s.maxEnergy}</span>
           </div>
-          ${s.phase === 'evening' ? `<div class="hud-card stat-chip"><span class="label">⏱</span> ${formatTime(s.timeLeft)}</div>` : ''}
+          ${s.phase === 'evening' ? `<div class="hud-card stat-chip"><span class="label">⏱</span> <span data-live="timer">${formatTime(s.timeLeft)}</span></div>` : ''}
+          ${
+            s.phase === 'evening' && s.activeThreat
+              ? `<div class="hud-card stat-chip" title="${s.threatState?.countered ? 'Threat countered for tonight' : (s.activeThreat.counterHint ? s.activeThreat.counterHint(s.threatState || {}) : '')}">
+                  <span>${s.activeThreat.icon}</span>
+                  <span style="font-size:11.5px;color:${s.threatState?.countered ? 'var(--comfort)' : 'var(--accent-warm)'};">
+                    ${s.threatState?.countered ? '✅ Countered' : (s.activeThreat.counterHint ? s.activeThreat.counterHint(s.threatState || {}) : s.activeThreat.name)}
+                  </span>
+                </div>`
+              : ''
+          }
         </div>
 
         <div class="pill-group hud-interactive">
@@ -602,7 +766,9 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
           `
               : ''
           }
-          <button class="btn hud-card" data-action="open-journal" title="Record Book (J)">📖 Record Book</button>
+          <button class="btn hud-card active" data-action="toggle-camera-mode" title="Switch View (V)">${(s.cameraMode || 'pov') === 'pov' ? '👁️ Ghost POV' : '🏠 Dollhouse'}</button>
+          <button class="btn hud-card" data-action="open-codex" title="Codex (C)">📚 Codex</button>
+          <button class="btn hud-card" data-action="open-journal" title="Hotel Register (J)">🛎️ Hotel Register</button>
           <button class="btn hud-card ${isFullscreen() ? 'active' : ''}" data-action="toggle-fullscreen" title="Fullscreen (F)">⛶</button>
           <button class="btn hud-card" data-action="open-settings">⚙️</button>
         </div>
@@ -611,8 +777,8 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
       <div class="bottom-dock">
         <div class="hud-card inspector-card hud-interactive">
           <div class="inspector-header">
-            <span class="inspector-title">${selectedFlat ? selectedFlat.label : 'Select a Flat'} ${selectedFlat ? `<button class="btn" style="padding:2px 6px;font-size:11px;margin-left:4px;" data-open-flat-record="${selectedFlat.id}">📖 Page</button>` : ''}</span>
-            <span class="tag">${selectedTenant ? (selectedTenant.alignmentKnown ? (selectedTenant.alignment === 'good' ? 'Good Tenant' : 'Bad Tenant') : 'Unknown Type') : 'Vacant'}</span>
+            <span class="inspector-title">${s.selectedFlatId === 'ELEVATOR' ? '🛗 Brass Elevator' : selectedFlat ? selectedFlat.label : 'Select a Flat'} ${selectedFlat ? `<button class="btn" style="padding:2px 6px;font-size:11px;margin-left:4px;" data-open-flat-record="${selectedFlat.id}">📖 Page</button>` : ''}</span>
+            <span class="tag">${s.selectedFlatId === 'ELEVATOR' ? (s.ridingElevator ? 'Riding' : 'Active') : selectedTenant ? (selectedTenant.alignmentKnown ? (selectedTenant.alignment === 'good' ? 'VIP Guest' : 'Rowdy Guest') : 'Unknown Type') : 'Vacant'}</span>
           </div>
           ${
             selectedTenant
@@ -621,10 +787,20 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
               <span style="font-size:13px;font-weight:600;">${selectedTenant.name} <span style="color:var(--text-muted);font-weight:400;">(${selectedTenant.role})</span></span>
               <button class="btn" style="padding:3px 8px;font-size:11px;" data-action="observe-tenant" title="Observe (O)">👁 Observe [O]</button>
             </div>
-            <div style="font-size:11.5px;color:var(--accent-warm);">Now: ${selectedTenant.activity || 'Active'}</div>
-            <div class="meter-row"><span>😊 Comfort</span><div class="meter-track"><div class="meter-fill meter-comfort" style="width:${selectedTenant.meters.comfort}%"></div></div><span>${selectedTenant.meters.comfort}</span></div>
-            <div class="meter-row"><span>😱 Fear</span><div class="meter-track"><div class="meter-fill meter-fear" style="width:${selectedTenant.meters.fear}%"></div></div><span>${selectedTenant.meters.fear}</span></div>
-            <div class="meter-row"><span>🕵️ Suspicion</span><div class="meter-track"><div class="meter-fill meter-suspicion" style="width:${selectedTenant.meters.suspicion}%"></div></div><span>${selectedTenant.meters.suspicion}</span></div>
+            <div style="font-size:11.5px;color:var(--accent-warm);">Now: ${selectedTenant.activity || 'Active'}${selectedTenant.packingUp ? ' · <span class="tag">📦 Packing Up</span>' : ''}</div>
+            ${
+              s.comboWindows?.[selectedFlat.id]
+                ? `<div style="font-size:11px;color:var(--accent-ghost);">⚡ Combo Primer: ${POWERS[s.comboWindows[selectedFlat.id].powerId]?.name || ''} (${s.comboWindows[selectedFlat.id].timeLeft.toFixed(1)}s)</div>`
+                : ''
+            }
+            ${
+              selectedFlat && (s.floorDecoys?.[selectedFlat.floor] || 0) > 0
+                ? `<div style="font-size:11px;color:var(--comfort);">🎭 Floor Decoy Active (${s.floorDecoys[selectedFlat.floor].toFixed(0)}s · -35% Suspicion)</div>`
+                : ''
+            }
+            <div class="meter-row"><span>😊 Comfort</span><div class="meter-track"><div class="meter-fill meter-comfort" data-live="m-comfort-bar" style="width:${Math.round(selectedTenant.meters.comfort)}%"></div></div><span data-live="m-comfort-val">${Math.round(selectedTenant.meters.comfort)}</span></div>
+            <div class="meter-row"><span>😱 Fear</span><div class="meter-track"><div class="meter-fill meter-fear" data-live="m-fear-bar" style="width:${Math.round(selectedTenant.meters.fear)}%"></div></div><span data-live="m-fear-val">${Math.round(selectedTenant.meters.fear)}</span></div>
+            <div class="meter-row"><span>🕵️ Suspicion</span><div class="meter-track"><div class="meter-fill meter-suspicion" data-live="m-susp-bar" style="width:${Math.round(selectedTenant.meters.suspicion)}%"></div></div><span data-live="m-susp-val">${Math.round(selectedTenant.meters.suspicion)}</span></div>
             <div style="font-size:11px;color:var(--accent-ghost);">
               Personality: ${
                 selectedTenant.knownPersonalities?.length
@@ -637,7 +813,10 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
               ${selectedTenant.memory?.length ? ` · Remembers ${selectedTenant.memory.length} haunt(s)` : ''}
             </div>
           `
-              : `<div style="font-size:12.5px;color:var(--text-muted);">Tap an occupied flat (1A–2B) to observe its tenant and haunt.</div>`
+              : s.selectedFlatId === 'ELEVATOR'
+                ? `<div style="font-size:12.5px;color:var(--text-muted);margin-bottom:6px;">Cast Flicker Lights, Cold Spot, or Slam Door to haunt the shaft—or hop inside in Ghost POV.</div>
+                   <button class="btn btn-primary" style="width:100%;" data-action="toggle-ride-elevator">${s.ridingElevator ? '🚪 Exit Elevator' : '🛗 Ride Elevator (POV)'}</button>`
+                : `<div style="font-size:12.5px;color:var(--text-muted);">Tap an occupied flat (1A–2B) or the 3D Elevator to interact and haunt.</div>`
           }
         </div>
 
@@ -683,8 +862,28 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
             })()
           : ''
       }
+      ${
+        (s.cameraMode || 'pov') === 'pov' && s.phase === 'evening' && !s.showJournal && !s.showCodex && !s.showSettings
+          ? `
+            <div class="pov-reticle" aria-hidden="true"></div>
+            <div class="pov-pad hud-interactive" aria-label="Ghost POV Movement">
+              <div class="pov-row">
+                <button class="btn pov-btn" data-move="up" title="Float Up (E)">↑ Flr</button>
+                <button class="btn pov-btn" data-move="forward" title="Forward (W)">▲</button>
+                <button class="btn pov-btn" data-move="down" title="Float Down (Q)">↓ Flr</button>
+              </div>
+              <div class="pov-row">
+                <button class="btn pov-btn" data-move="left" title="Left (A)">◀</button>
+                <button class="btn pov-btn" data-move="back" title="Back (S)">▼</button>
+                <button class="btn pov-btn" data-move="right" title="Right (D)">▶</button>
+              </div>
+            </div>
+          `
+          : ''
+      }
       ${modalHTML}
       ${journalHTML}
+      ${codexHTML}
       ${settingsHTML}
     `;
   }
@@ -732,8 +931,18 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
       controller.buySpecialZone(btn.dataset.buyZone);
       return;
     }
+    if (btn.dataset.buyDecor) {
+      controller.buyAntiqueDecor(btn.dataset.buyDecor);
+      return;
+    }
     if (btn.dataset.buyRepair) {
       controller.buyRepair(btn.dataset.buyRepair);
+      return;
+    }
+    if (btn.dataset.codexTab) {
+      store.update((s) => {
+        s.codexTab = btn.dataset.codexTab;
+      });
       return;
     }
     if (btn.dataset.journalTab) {
@@ -802,6 +1011,24 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
         break;
       case 'observe-tenant':
         controller.observeSelected();
+        break;
+      case 'toggle-ride-elevator':
+        controller.toggleRideElevator();
+        break;
+      case 'toggle-camera-mode':
+        store.update((s) => {
+          s.cameraMode = (s.cameraMode || 'pov') === 'pov' ? 'dollhouse' : 'pov';
+        });
+        break;
+      case 'open-codex':
+        store.update((s) => {
+          s.showCodex = true;
+        });
+        break;
+      case 'close-codex':
+        store.update((s) => {
+          s.showCodex = false;
+        });
         break;
       case 'open-journal':
         store.update((s) => {
@@ -884,38 +1111,98 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
     }
   });
 
-  // Throttle live-evening DOM updates (~8 Hz) while keeping modals/phase shifts instant
-  let lastRenderAt = 0;
-  let pendingTimer = null;
-  let lastPhase = null;
-  let lastModalKey = '';
+  // Update live evening numbers/bars in-place so buttons never blink or lose clicks
+  function updateLiveValues(s) {
+    const energyPct = Math.round((s.energy / s.maxEnergy) * 100);
+    const eBar = root.querySelector('[data-live="energy-bar"]');
+    const eTxt = root.querySelector('[data-live="energy-text"]');
+    const tEl = root.querySelector('[data-live="timer"]');
+    if (eBar) eBar.style.width = `${energyPct}%`;
+    if (eTxt) eTxt.textContent = `${Math.floor(s.energy)}/${s.maxEnergy}`;
+    if (tEl) tEl.textContent = formatTime(s.timeLeft);
 
-  function scheduleRender(state) {
-    const modalKey = `${state.showSettings}|${state.showJournal}|${state.journalTab}|${state.journalFlatId}|${state.selectedFlatId}`;
-    const immediate = state.phase !== lastPhase || modalKey !== lastModalKey || state.phase !== 'evening';
-    lastPhase = state.phase;
-    lastModalKey = modalKey;
-
-    if (immediate) {
-      if (pendingTimer) {
-        clearTimeout(pendingTimer);
-        pendingTimer = null;
-      }
-      lastRenderAt = performance.now();
-      render();
-      return;
+    const selTenant = s.tenants.find((t) => !t.evicted && t.flatId === s.selectedFlatId);
+    if (selTenant) {
+      const c = Math.round(selTenant.meters.comfort);
+      const f = Math.round(selTenant.meters.fear);
+      const sp = Math.round(selTenant.meters.suspicion);
+      const cBar = root.querySelector('[data-live="m-comfort-bar"]');
+      const cVal = root.querySelector('[data-live="m-comfort-val"]');
+      const fBar = root.querySelector('[data-live="m-fear-bar"]');
+      const fVal = root.querySelector('[data-live="m-fear-val"]');
+      const sBar = root.querySelector('[data-live="m-susp-bar"]');
+      const sVal = root.querySelector('[data-live="m-susp-val"]');
+      if (cBar) cBar.style.width = `${c}%`;
+      if (cVal) cVal.textContent = String(c);
+      if (fBar) fBar.style.width = `${f}%`;
+      if (fVal) fVal.textContent = String(f);
+      if (sBar) sBar.style.width = `${sp}%`;
+      if (sVal) sVal.textContent = String(sp);
     }
 
-    const now = performance.now();
-    if (now - lastRenderAt >= 120) {
-      lastRenderAt = now;
+    root.querySelectorAll('button[data-power]').forEach((btn) => {
+      const pid = btn.dataset.power;
+      const p = POWERS[pid];
+      if (!p) return;
+      const lvl = s.powerLevels?.[pid] || 1;
+      const effCost = Math.max(4, Math.round(p.cost * (1 - (lvl - 1) * 0.12)));
+      const cd = s.cooldowns?.[pid] || 0;
+      btn.disabled = s.phase !== 'evening' || cd > 0 || s.energy < effCost;
+      const meta = btn.querySelector('.power-meta');
+      if (meta) meta.textContent = cd > 0 ? `CD ${cd.toFixed(1)}s` : `${effCost}E · Lv.${lvl}`;
+      let cdBar = btn.querySelector('.power-cd-bar');
+      if (cd > 0) {
+        if (!cdBar) {
+          cdBar = document.createElement('div');
+          cdBar.className = 'power-cd-bar';
+          btn.appendChild(cdBar);
+        }
+        cdBar.style.width = `${Math.round((cd / p.cooldown) * 100)}%`;
+      } else if (cdBar) {
+        cdBar.remove();
+      }
+    });
+  }
+
+  let lastStructKey = '';
+  function scheduleRender(s) {
+    const selFlat = s.flats.find((f) => f.id === s.selectedFlatId);
+    const selT = s.tenants.find((t) => !t.evicted && t.flatId === s.selectedFlatId);
+    const structKey = [
+      s.phase,
+      s.day,
+      s.timeScale,
+      s.showSettings,
+      s.showJournal,
+      s.showCodex,
+      s.cameraMode,
+      s.ridingElevator,
+      s.journalTab,
+      s.codexTab,
+      s.journalFlatId,
+      s.selectedFlatId,
+      s.rentBank,
+      Math.round(s.mira?.trust ?? 55),
+      Math.round(s.reputation ?? 50),
+      s.threatState?.countered,
+      s.tutorial?.active,
+      s.tutorial?.step,
+      (s.unlockedPowers || []).length,
+      selT?.activity,
+      selT?.packingUp,
+      selT?.alignmentKnown,
+      selT?.knownPersonalities?.length,
+      selT?.knownTraits?.length,
+      selT?.memory?.length,
+      Boolean(s.comboWindows?.[s.selectedFlatId]),
+      selFlat ? Boolean(s.floorDecoys?.[selFlat.floor]) : false,
+    ].join('|');
+
+    if (s.phase !== 'evening' || structKey !== lastStructKey) {
+      lastStructKey = structKey;
       render();
-    } else if (!pendingTimer) {
-      pendingTimer = setTimeout(() => {
-        pendingTimer = null;
-        lastRenderAt = performance.now();
-        render();
-      }, 120);
+    } else {
+      updateLiveValues(s);
     }
   }
 

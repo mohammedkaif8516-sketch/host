@@ -138,6 +138,59 @@ export function buildDollhouse(flats, specialZones = {}) {
     const flatGroup = new THREE.Group();
     flatGroup.position.set(center.x, floorY, 0);
 
+    // Ceiling slab so 1st-person POV looks like a real room interior
+    const ceiling = new THREE.Mesh(
+      new THREE.BoxGeometry(ROOM_W, WALL_T * 0.7, ROOM_D),
+      makeMat(0x2a3145, 0.9)
+    );
+    ceiling.position.y = ROOM_H;
+    flatGroup.add(ceiling);
+
+    // Side partition wall with open doorway feel
+    const partWall = new THREE.Mesh(
+      new THREE.BoxGeometry(WALL_T * 0.85, ROOM_H, ROOM_D * 0.72),
+      makeMat(flat.wallColor, 0.88)
+    );
+    partWall.position.set(ROOM_W * 0.5, ROOM_H * 0.5, -ROOM_D * 0.14);
+    flatGroup.add(partWall);
+
+    // PHASE10_HOTEL_3D_ARCHITECTURE: Hotel velvet corridor runner & brass wall sconce
+    const runner = new THREE.Mesh(
+      new THREE.BoxGeometry(ROOM_W + WALL_T, 0.03, 0.72),
+      makeMat(0x7c1d2e, 0.92)
+    );
+    runner.position.set(0, WALL_T * 0.86, ROOM_D * 0.5 + 0.68);
+    flatGroup.add(runner);
+
+    const sconce = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.24, 0.1),
+      makeMat(0xf6c96b, 0.3, { emissive: 0xf6b96b, emissiveIntensity: 0.85 })
+    );
+    sconce.position.set(-ROOM_W * 0.44, 1.95, ROOM_D * 0.5 + 0.08);
+    flatGroup.add(sconce);
+
+    // Front corridor balcony walkway & railing for POV floating
+    const corridor = new THREE.Mesh(
+      new THREE.BoxGeometry(ROOM_W + WALL_T, WALL_T * 0.85, 1.35),
+      makeMat(0x3a435a, 0.9)
+    );
+    corridor.position.set(0, WALL_T * 0.4, ROOM_D * 0.5 + 0.68);
+    corridor.receiveShadow = true;
+    flatGroup.add(corridor);
+
+    const railBar = new THREE.Mesh(
+      new THREE.BoxGeometry(ROOM_W + WALL_T, 0.08, 0.08),
+      makeMat(0x242a3a, 0.7)
+    );
+    railBar.position.set(0, 0.95, ROOM_D * 0.5 + 1.3);
+    flatGroup.add(railBar);
+
+    for (let p = -2; p <= 2; p += 2) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.92, 0.07), makeMat(0x242a3a, 0.7));
+      post.position.set(p * 1.15, 0.48, ROOM_D * 0.5 + 1.3);
+      flatGroup.add(post);
+    }
+
     // Floor slab
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(ROOM_W, WALL_T, ROOM_D),
@@ -258,6 +311,200 @@ export function buildDollhouse(flats, specialZones = {}) {
     root.add(roofGroup);
   }
 
+  // PHASE9_ELEVATOR_AND_3D_DETAILS
+  // Working 3D Elevator Shaft & Animated Cab (East Side) + 3D Stairwell Tower (West Side)
+  const lowestY = specialZones.basement
+    ? -(ROOM_H + WALL_T) * (specialZones.lobby ? 2 : 1)
+    : specialZones.lobby
+    ? -(ROOM_H + WALL_T)
+    : 0;
+  const highestFloorIdx = maxFloor - 1;
+  const shaftFloors = [];
+  if (specialZones.basement) shaftFloors.push(lowestY);
+  if (specialZones.lobby) shaftFloors.push(-(ROOM_H + WALL_T));
+  for (let fl = 0; fl <= highestFloorIdx; fl++) {
+    shaftFloors.push(fl * (ROOM_H + WALL_T));
+  }
+  const shaftH = totalH - lowestY + 0.5;
+  const shaftCenterY = lowestY + shaftH * 0.5;
+  const shaftX = totalW * 0.5 + 1.35;
+
+  // Elevator steel frame & glass shaft
+  const shaftGroup = new THREE.Group();
+  const railMat = makeMat(0x2d374d, 0.5, { metalness: 0.4 });
+  [
+    [-0.95, -0.95],
+    [0.95, -0.95],
+    [-0.95, 0.95],
+    [0.95, 0.95],
+  ].forEach(([rx, rz]) => {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.14, shaftH, 0.14), railMat);
+    pillar.position.set(shaftX + rx, shaftCenterY, rz);
+    shaftGroup.add(pillar);
+  });
+
+  const shaftGlass = new THREE.Mesh(
+    new THREE.BoxGeometry(1.85, shaftH, 1.85),
+    new THREE.MeshStandardMaterial({
+      color: 0x6ff2e3,
+      transparent: true,
+      opacity: 0.14,
+      roughness: 0.2,
+    })
+  );
+  shaftGlass.position.set(shaftX, shaftCenterY, 0);
+  shaftGroup.add(shaftGlass);
+
+  // Floor landing pads & call indicators beside elevator
+  shaftFloors.forEach((fy) => {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(2.3, WALL_T, 2.8), makeMat(0x3a435a));
+    pad.position.set(shaftX, fy + WALL_T * 0.5, 0.45);
+    const callGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.18, 0.06),
+      makeMat(0xf6b96b, 0.3, { emissive: 0xf6b96b, emissiveIntensity: 0.9 })
+    );
+    callGlow.position.set(shaftX - 1.05, fy + 1.5, 1.02);
+    shaftGroup.add(pad, callGlow);
+  });
+
+  // Animated 3D Elevator Cab with brass frame, warm light, and sliding doors
+  const cab = new THREE.Group();
+  const cabFloor = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.14, 1.68), makeMat(0x5a3a29));
+  const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.14, 1.68), makeMat(0x8c6d46));
+  cabRoof.position.y = 2.55;
+  const cabBack = new THREE.Mesh(new THREE.BoxGeometry(1.68, 2.55, 0.12), makeMat(0x4a3428));
+  cabBack.position.set(0, 1.28, -0.78);
+  const cabLeft = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.55, 1.68), makeMat(0x6e4b35));
+  cabLeft.position.set(-0.78, 1.28, 0);
+  const cabRight = cabLeft.clone();
+  cabRight.position.x = 0.78;
+  const doorMat = makeMat(0xd4af6a, 0.45, { metalness: 0.35 });
+  const doorL = new THREE.Mesh(new THREE.BoxGeometry(0.76, 2.35, 0.08), doorMat);
+  doorL.position.set(-0.39, 1.22, 0.8);
+  const doorR = new THREE.Mesh(new THREE.BoxGeometry(0.76, 2.35, 0.08), doorMat);
+  doorR.position.set(0.39, 1.22, 0.8);
+  const cabLight = new THREE.PointLight(0xffd28a, 2.6, 5.5, 1.6);
+  cabLight.position.set(0, 2.25, 0);
+  cab.add(cabFloor, cabRoof, cabBack, cabLeft, cabRight, doorL, doorR, cabLight);
+  cab.traverse((c) => {
+    if (c.isMesh) {
+      c.userData = { interactable: true, type: 'flat', flatId: 'ELEVATOR' };
+    }
+  });
+  cab.position.set(shaftX, shaftFloors[0] + WALL_T, 0);
+  shaftGroup.add(cab);
+  root.add(shaftGroup);
+
+  // Interactive Elevator state machine: rides floor-to-floor, supports haunt stall & light flicker
+  let elevIdx = 0;
+  let elevDir = 1;
+  let elevWait = 2.0;
+  let stallTimer = 0;
+  let flickerTimer = 0;
+  let elevClock = 0;
+
+  const elevator = {
+    cab,
+    stall(sec = 4.5) {
+      stallTimer = Math.max(stallTimer, sec);
+    },
+    flicker(sec = 2.2) {
+      flickerTimer = Math.max(flickerTimer, sec);
+    },
+    getCabWorldPos() {
+      return new THREE.Vector3(cab.position.x, cab.position.y + 1.35, cab.position.z);
+    },
+    update(dt) {
+      elevClock += dt;
+      if (flickerTimer > 0) {
+        flickerTimer = Math.max(0, flickerTimer - dt);
+        cabLight.intensity = Math.sin(elevClock * 52) > 0 ? 3.8 : 0.25;
+      } else {
+        cabLight.intensity = stallTimer > 0 ? 1.1 : 2.6;
+      }
+
+      if (stallTimer > 0) {
+        stallTimer = Math.max(0, stallTimer - dt);
+        cab.position.x = shaftX + Math.sin(elevClock * 36) * 0.03;
+        return;
+      }
+      cab.position.x = shaftX;
+
+      if (shaftFloors.length <= 1) return;
+      const targetY = shaftFloors[elevIdx] + WALL_T;
+      const diff = targetY - cab.position.y;
+      if (Math.abs(diff) > 0.04) {
+        doorL.position.x += (-0.39 - doorL.position.x) * Math.min(1, dt * 8);
+        doorR.position.x += (0.39 - doorR.position.x) * Math.min(1, dt * 8);
+        cab.position.y += Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.4);
+      } else {
+        cab.position.y = targetY;
+        elevWait -= dt;
+        const openAmt = elevWait > 0.6 ? 0.68 : 0.39;
+        doorL.position.x += (-openAmt - doorL.position.x) * Math.min(1, dt * 6);
+        doorR.position.x += (openAmt - doorR.position.x) * Math.min(1, dt * 6);
+        if (elevWait <= 0) {
+          elevIdx += elevDir;
+          if (elevIdx >= shaftFloors.length - 1) elevDir = -1;
+          if (elevIdx <= 0) elevDir = 1;
+          elevWait = 2.4;
+        }
+      }
+    },
+  };
+
+  // West-Side 3D Stairwell Tower connecting all floors
+  const stairX = -totalW * 0.5 - 1.35;
+  const stairGroup = new THREE.Group();
+  shaftFloors.forEach((fy, idx) => {
+    const landing = new THREE.Mesh(new THREE.BoxGeometry(2.1, WALL_T, 2.6), makeMat(0x3a435a));
+    landing.position.set(stairX, fy + WALL_T * 0.5, 0.35);
+    stairGroup.add(landing);
+    if (idx < shaftFloors.length - 1) {
+      const nextY = shaftFloors[idx + 1];
+      const steps = 6;
+      for (let s = 0; s < steps; s++) {
+        const t = (s + 0.5) / steps;
+        const step = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.16, 0.38), makeMat(0x6b5344));
+        step.position.set(stairX, fy + t * (nextY - fy), -0.7 + t * 1.8);
+        stairGroup.add(step);
+      }
+    }
+  });
+  root.add(stairGroup);
+
+  // Grand Hotel Ground Entrance Canopy, Red Carpet & Brass Bollards
+  const entranceGroup = new THREE.Group();
+  const entY = specialZones.lobby ? -(ROOM_H + WALL_T) : 0;
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.28, 2.2), makeMat(0x7c1d2e, 0.7));
+  canopy.position.set(0, entY + 2.45, ROOM_D * 0.5 + 1.85);
+  const canopyTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(3.9, 0.08, 2.28),
+    makeMat(0xd4af6a, 0.35, { metalness: 0.45 })
+  );
+  canopyTrim.position.set(0, entY + 2.32, ROOM_D * 0.5 + 1.85);
+  const redCarpet = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.04, 3.2), makeMat(0x8e1b2d, 0.9));
+  redCarpet.position.set(0, entY + 0.05, ROOM_D * 0.5 + 2.45);
+  const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), makeMat(0xd4af6a, 0.4, { metalness: 0.4 }));
+  postL.position.set(-1.7, entY + 1.2, ROOM_D * 0.5 + 2.75);
+  const postR = postL.clone();
+  postR.position.x = 1.7;
+  entranceGroup.add(canopy, canopyTrim, redCarpet, postL, postR);
+  root.add(entranceGroup);
+
+  // Art-Deco Glowing Rooftop Hotel Marquee Sign
+  const signGroup = new THREE.Group();
+  const signBaseY = totalH + (specialZones.roof ? 1.85 : 0.45);
+  const signFrame = new THREE.Mesh(new THREE.BoxGeometry(Math.min(totalW * 0.72, 9.5), 1.05, 0.22), makeMat(0x1b2236, 0.6));
+  signFrame.position.set(0, signBaseY + 0.55, ROOM_D * 0.38);
+  const signGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.min(totalW * 0.66, 8.8), 0.68, 0.26),
+    makeMat(0xf6c96b, 0.25, { emissive: 0xf6b96b, emissiveIntensity: 0.95 })
+  );
+  signGlow.position.set(0, signBaseY + 0.55, ROOM_D * 0.38);
+  signGroup.add(signFrame, signGlow);
+  root.add(signGroup);
+
   // Moonlit city skyline backdrop
   const cityGroup = new THREE.Group();
   const bldgMat = makeMat(0x131d36, 0.95);
@@ -286,5 +533,5 @@ export function buildDollhouse(flats, specialZones = {}) {
   cityGroup.add(moon);
   root.add(cityGroup);
 
-  return { root, roomHighlights, propMap, roomLights };
+  return { root, roomHighlights, propMap, roomLights, elevator };
 }
