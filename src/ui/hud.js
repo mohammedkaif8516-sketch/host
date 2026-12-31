@@ -214,7 +214,7 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
         </div>
 
         <div class="pill-group hud-interactive">
-          <button class="btn hud-card active" data-action="toggle-camera-mode" title="Cycle 1st / 3rd / Map (V)">${(s.cameraMode || 'pov') === 'pov' ? '👁️ 1st' : s.cameraMode === 'third' ? '👻 3rd' : '🗺️ Map'}</button>
+          <button class="btn hud-card active" data-action="toggle-camera-mode" title="Switch Character / Map (V)">${(s.cameraMode || 'third') === 'dollhouse' ? '🗺️ Map' : '👻 Follow'}</button>
           ${s.phase === 'mystery' ? '<button class="btn hud-card" data-action="open-journal" title="Case Board (J)">🔍 Case Board</button>' : ''}
           <button class="btn hud-card" data-action="toggle-fullscreen" title="Fullscreen (F)">⛶</button>
           <button class="btn hud-card" data-action="open-settings">⚙️</button>
@@ -289,8 +289,7 @@ export function createHUD(root, store, controller, { onGraphicsChange }) {
         break;
       case 'toggle-camera-mode':
         store.update((s) => {
-          const cur = s.cameraMode || 'pov';
-          s.cameraMode = cur === 'pov' ? 'third' : cur === 'third' ? 'dollhouse' : 'pov';
+          s.cameraMode = (s.cameraMode || 'third') === 'dollhouse' ? 'third' : 'dollhouse';
         });
         break;
       case 'open-journal':

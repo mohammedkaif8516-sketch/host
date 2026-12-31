@@ -387,8 +387,13 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
           return;
         }
         onSelect(ud.flatId, ud.type === 'prop' ? ud.propId : null);
+        camCtrl.walkTo?.(hit.point.x, hit.point.z);
         return;
       }
+    }
+    // TAP_TO_WALK_AND_OPEN_CEILING: Tap any floor surface to walk there smoothly
+    if (hits.length > 0 && hits[0].point) {
+      camCtrl.walkTo?.(hits[0].point.x, hits[0].point.z);
     }
   }
 
@@ -527,9 +532,20 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
         return;
       }
 
-      rig.group.visible = true;
       const orig = getFlatOrigin(t.flatId);
       rig.update(dt, t.mood, orig.x, orig.y, 0.35, builtWorld.doors);
+
+      // HIDE_FLOOR2_TENANTS_ON_FLOOR1: Hide Floor 2 residents when Floor 2 is cut away
+      const hideUpstairs =
+        orig.y >= 3.0 &&
+        state.cameraMode !== 'dollhouse' &&
+        camCtrl.getGhostState().pos.y < 3.0;
+      if (hideUpstairs) {
+        rig.group.visible = false;
+        badge.style.display = 'none';
+        return;
+      }
+      rig.group.visible = true;
 
       // Project head position to screen for floating badge
       projVec.set(rig.group.position.x, rig.group.position.y + 1.85, rig.group.position.z);
@@ -600,7 +616,7 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
           const dx = gp.x - d.pivot.position.x;
           const dy = gp.y - (d.pivot.position.y + 1.0);
           const dz = gp.z - d.pivot.position.z;
-          if (Math.abs(dy) < 1.8 && Math.hypot(dx, dz) < 1.9) {
+          if (Math.abs(dy) < 1.8 && Math.hypot(dx, dz) < 2.4) {
             d.open = true;
           }
         }
@@ -609,8 +625,13 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
 
     // Update interactive doors/drawers/taps/TVs, Camera, Ghost Avatar & Minimap
     builtWorld.updateInteractables?.(dt);
-    const camMode = state.cameraMode || 'pov';
-    if (builtWorld.ceilingsGroup) builtWorld.ceilingsGroup.visible = camMode !== 'dollhouse';
+    const camMode = state.cameraMode === 'dollhouse' ? 'dollhouse' : 'third';
+    // PROXIMITY_INTERACT_AND_FLOOR2_HIDE: Hide Floor 2 whenever exploring Floor 1 so rooms are 100% clear
+    if (builtWorld.ceilingsGroup) builtWorld.ceilingsGroup.visible = false;
+    if (builtWorld.floor2Group) {
+      const gpY = camCtrl.getGhostState().pos.y;
+      builtWorld.floor2Group.visible = camMode === 'dollhouse' || gpY >= 3.0;
+    }
     camCtrl.setFlightEnabled?.(state.phase !== 'prologue');
     camCtrl.setMode(camMode);
     camCtrl.update(dt);
@@ -641,7 +662,7 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
       gState.pos.y - 1.15 + (isGhostForm ? Math.sin(animClock * 2.8) * 0.08 : 0),
       gState.pos.z
     );
-    ghostAvatar.rotation.y = gState.yaw + Math.PI;
+    ghostAvatar.rotation.y = gState.yaw;
 
     // Articulated limb swing when moving
     const swing = movedSpeed > 0.25 ? Math.sin(animClock * 9) * 0.5 : 0;
@@ -650,17 +671,19 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     pArmL.rotation.x = -swing * 0.7;
     pArmR.rotation.x = swing * 0.7;
 
-    // Center-screen object look prompt in 1st/3rd person
+    // Proximity-based object prompt: automatically highlights the nearest drawer, cupboard, phone, TV, light, or tap
     focusedObject = null;
-    if (camMode !== 'dollhouse' && (state.phase === 'mystery' || state.phase === 'prologue')) {
-      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-      const hits = raycaster.intersectObjects(buildingRoot.children, true);
-      for (const h of hits) {
-        if (h.distance > 4.6) break;
-        const ud = h.object.userData;
-        if (ud && ud.type === 'object' && ud.objId) {
-          focusedObject = builtWorld.interactables?.find((x) => x.id === ud.objId) || null;
-          break;
+    if (camMode !== 'dollhouse' && (state.phase === 'mystery' || state.phase === 'prologue') && builtWorld.interactables) {
+      let bestDist = 2.4;
+      const wp = new THREE.Vector3();
+      for (const item of builtWorld.interactables) {
+        if (item.kind === 'door' || !item.mesh) continue;
+        item.mesh.getWorldPosition(wp);
+        if (Math.abs(wp.y - gState.pos.y) > 1.8) continue;
+        const d = Math.hypot(wp.x - gState.pos.x, wp.z - gState.pos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          focusedObject = item;
         }
       }
     }

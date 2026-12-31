@@ -22,6 +22,77 @@ export function getFlatWorldCenter(flat) {
   return new THREE.Vector3(o.x, o.y + 1.6, -2.2);
 }
 
+// RICH_PROCEDURAL_TEXTURES_AND_WIDE_DOORS
+function makeCanvasTex(drawFn, repeatX = 1, repeatY = 1) {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  drawFn(ctx, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  return tex;
+}
+
+function makeWoodPlankTex(rx = 6, ry = 4) {
+  return makeCanvasTex((ctx, w, h) => {
+    ctx.fillStyle = '#5c3c28';
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) {
+      ctx.fillStyle = y % 32 === 0 ? '#66432d' : '#533522';
+      ctx.fillRect(0, y, w, 15);
+      ctx.fillStyle = '#382215';
+      ctx.fillRect(0, y + 15, w, 1);
+      const seamX = (y * 3) % w;
+      ctx.fillRect(seamX, y, 2, 16);
+    }
+  }, rx, ry);
+}
+
+function makeMarbleTileTex(rx = 12, ry = 4) {
+  return makeCanvasTex((ctx, w, h) => {
+    const s = 64;
+    for (let y = 0; y < 2; y++) {
+      for (let x = 0; x < 2; x++) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#d8d0c3' : '#3a404f';
+        ctx.fillRect(x * s, y * s, s, s);
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.strokeRect(x * s + 1, y * s + 1, s - 2, s - 2);
+      }
+    }
+  }, rx, ry);
+}
+
+function makeWallpaperTex(hexColor, rx = 4, ry = 2) {
+  const col = new THREE.Color(hexColor);
+  const base = '#' + col.getHexString();
+  const stripe = '#' + col.clone().multiplyScalar(0.9).getHexString();
+  return makeCanvasTex((ctx, w, h) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = stripe;
+    for (let x = 0; x < w; x += 16) {
+      ctx.fillRect(x, 0, 6, h);
+    }
+  }, rx, ry);
+}
+
+function makeBathTileTex(rx = 4, ry = 3) {
+  return makeCanvasTex((ctx, w, h) => {
+    ctx.fillStyle = '#b9ccd6';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#8fa4b0';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < h; y += 32) {
+      for (let x = 0; x < w; x += 32) {
+        ctx.strokeRect(x, y, 32, 32);
+      }
+    }
+  }, rx, ry);
+}
+
 function makeMat(color, roughness = 0.82, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness, ...extra });
 }
@@ -34,8 +105,10 @@ export function buildDollhouse(flats, specialZones = {}) {
   const colliders = [];
   const interactables = [];
   const doors = new Map();
+  // FLOOR2_AUTO_CUTAWAY_GROUP: Group all Floor 2 meshes so they hide cleanly when exploring Floor 1
   const ceilingsGroup = new THREE.Group();
-  root.add(ceilingsGroup);
+  const floor2Group = new THREE.Group();
+  root.add(ceilingsGroup, floor2Group);
 
   function addBox(parent, w, h, d, x, y, z, mat, collide = true, userData = null) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -69,6 +142,7 @@ export function buildDollhouse(flats, specialZones = {}) {
   }
 
   function createSwingingDoor(id, label, hingeX, y, hingeZ, width, height, color, rotAxisDir = 1, axis = 'z', flatId = '1A') {
+    const doorParent = y > 0.5 ? floor2Group : root;
     const pivot = new THREE.Group();
     pivot.position.set(hingeX, y, hingeZ);
     const leaf = new THREE.Mesh(
@@ -82,7 +156,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     if (axis === 'z') knob.position.set(width * 0.85 * rotAxisDir, height * 0.48, 0.08);
     else knob.position.set(0.08, height * 0.48, width * 0.85 * rotAxisDir);
     pivot.add(leaf, knob);
-    root.add(pivot);
+    doorParent.add(pivot);
 
     const col = {
       doorId: id,
@@ -114,10 +188,11 @@ export function buildDollhouse(flats, specialZones = {}) {
   const stoneMat = makeMat(0xa8a094, 0.86);
   const ironMat = makeMat(0x181d26, 0.45, { metalness: 0.5 });
   const wallExtMat = makeMat(0x3a4358, 0.88);
-  const marbleMat = makeMat(0xd6cfc2, 0.5);
+  const marbleMat = new THREE.MeshStandardMaterial({ map: makeMarbleTileTex(10, 3), roughness: 0.38 });
   const ceilingMat = makeMat(0x293042, 0.9);
   const brassMat = makeMat(0xd4af6a, 0.35, { metalness: 0.45 });
-  const woodFloorMat = makeMat(0x5c3c28, 0.82);
+  const woodFloorMat = new THREE.MeshStandardMaterial({ map: makeWoodPlankTex(5, 4), roughness: 0.78 });
+  const trimWoodMat = makeMat(0x3a2318, 0.75);
 
   // =========================================================================
   // 1. FRONT GATE & GARDEN (z = 7.5 to 16.5)
@@ -159,7 +234,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     makeMat(0xf6c96b, 0.25, { emissive: 0xf6b96b, emissiveIntensity: 0.95 })
   );
   signGlow.position.set(6.7, FLOOR_H * 2 + 1.0, 7.2);
-  root.add(signFrame, signGlow);
+  floor2Group.add(signFrame, signGlow);
 
   addBox(root, 6.2, 1.5, 0.35, -4.9, 0.75, 16.0, stoneMat, true);
   addBox(root, 18.0, 1.5, 0.35, 10.8, 0.75, 16.0, stoneMat, true);
@@ -251,6 +326,36 @@ export function buildDollhouse(flats, specialZones = {}) {
   trolley.add(tBase, tArch, tCase1, tCase2);
   root.add(trolley);
 
+  // Grand Lobby Velvet Lounge Seating, Coffee Table, Potted Palms & Hallway Portraits
+  const velvetMat = makeMat(0x6e1d2b, 0.88);
+  [-1.6, 0.2].forEach((lx) => {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.85), velvetMat);
+    seat.position.set(lx, 0.21, 5.8);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.55, 0.18), velvetMat);
+    back.position.set(lx, 0.62, 6.18);
+    root.add(seat, back);
+  });
+  const lTable = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.36, 0.65), trimWoodMat);
+  lTable.position.set(-0.7, 0.18, 4.95);
+  root.add(lTable);
+
+  // Corridor Baseboards, Crown Moulding & Framed Hotel Portraits (Floor 1 & Floor 2)
+  [0, FLOOR_H].forEach((fy) => {
+    const corrBase = new THREE.Mesh(new THREE.BoxGeometry(26.0, 0.18, 0.08), trimWoodMat);
+    corrBase.position.set(6.7, fy + 0.09, 1.62);
+    const corrCrown = new THREE.Mesh(new THREE.BoxGeometry(26.0, 0.16, 0.1), trimWoodMat);
+    corrCrown.position.set(6.7, fy + 3.28, 1.62);
+    (fy > 0.5 ? floor2Group : root).add(corrBase, corrCrown);
+
+    [6.7, -3.5, 16.5].forEach((px) => {
+      const pFrame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.85, 0.06), brassMat);
+      pFrame.position.set(px, fy + 1.95, 1.63);
+      const pArt = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.68, 0.07), makeMat(0x23384d, 0.7));
+      pArt.position.set(px, fy + 1.95, 1.64);
+      (fy > 0.5 ? floor2Group : root).add(pFrame, pArt);
+    });
+  });
+
   // Grand Lobby Crystal Chandelier
   const chandRod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.7, 8), brassMat);
   chandRod.position.set(0, 3.1, 4.5);
@@ -269,7 +374,8 @@ export function buildDollhouse(flats, specialZones = {}) {
   f1Runner.position.set(6.7, 0.02, 2.6);
   const f2Runner = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.03, 1.3), makeMat(0x7c1d2e, 0.92));
   f2Runner.position.set(6.7, FLOOR_H + 0.02, 2.8);
-  root.add(f1Runner, f2Runner);
+  root.add(f1Runner);
+  floor2Group.add(f2Runner);
 
   // East-Wing Brass Hotel Elevator Shaft (x = 18.8, z = 4.6)
   const elevShaft = new THREE.Mesh(
@@ -300,15 +406,15 @@ export function buildDollhouse(flats, specialZones = {}) {
   const f2Corr = new THREE.Mesh(new THREE.BoxGeometry(26.6, WALL_T, 3.0), woodFloorMat);
   f2Corr.position.set(6.7, FLOOR_H - WALL_T * 0.5, 3.0);
   f2Corr.receiveShadow = true;
-  root.add(f2Corr);
+  floor2Group.add(f2Corr);
 
   // Railing overlooking the Lobby along z = 4.45 (leaving gap at west stairs x < -4.1)
-  addBox(root, 24.0, 1.0, 0.1, 8.0, FLOOR_H + 0.5, 4.45, ironMat, true);
+  addBox(floor2Group, 24.0, 1.0, 0.1, 8.0, FLOOR_H + 0.5, 4.45, ironMat, true);
   const f2LightA = new THREE.PointLight(0xffd699, 3.0, 13, 1.5);
   f2LightA.position.set(0, FLOOR_H + 2.9, 3.0);
   const f2LightB = new THREE.PointLight(0xffd699, 3.0, 13, 1.5);
   f2LightB.position.set(13.4, FLOOR_H + 2.9, 3.0);
-  root.add(f2LightA, f2LightB);
+  floor2Group.add(f2LightA, f2LightB);
 
   const upperHallCeil = new THREE.Mesh(new THREE.BoxGeometry(26.6, WALL_T, 6.0), ceilingMat);
   upperHallCeil.position.set(6.7, FLOOR_H * 2, 4.5);
@@ -358,26 +464,40 @@ export function buildDollhouse(flats, specialZones = {}) {
 
   function buildFullFlat(cfg) {
     const { x: ox, y: oy } = getFlatOrigin(cfg.id);
-    const wallIntMat = makeMat(cfg.wall, 0.85);
-    const kitchenWallMat = makeMat(0xcbd5cf, 0.82);
-    const bathTileMat = makeMat(0xb8cad4, 0.6);
+    const parentGrp = oy > 0.5 ? floor2Group : root;
+    const wallIntMat = new THREE.MeshStandardMaterial({ map: makeWallpaperTex(cfg.wall, 3, 2), roughness: 0.84 });
+    const kitchenWallMat = new THREE.MeshStandardMaterial({ map: makeWallpaperTex(0xcbd5cf, 3, 2), roughness: 0.8 });
+    const bathTileMat = new THREE.MeshStandardMaterial({ map: makeBathTileTex(3, 3), roughness: 0.55 });
 
     // Floor & Ceiling
     const fFloor = new THREE.Mesh(new THREE.BoxGeometry(13.0, WALL_T, 9.0), woodFloorMat);
     fFloor.position.set(ox, oy - WALL_T * 0.5, -3.0);
     fFloor.receiveShadow = true;
     fFloor.userData = { interactable: true, type: 'flat', flatId: cfg.id };
-    root.add(fFloor);
+    parentGrp.add(fFloor);
 
     const fCeil = new THREE.Mesh(new THREE.BoxGeometry(13.0, WALL_T, 6.8), ceilingMat);
     fCeil.position.set(ox, oy + 3.4, -1.9);
     ceilingsGroup.add(fCeil);
 
-    // Front Divider Wall (z = 1.5) with Flat Front Door
-    addBox(root, 5.9, 3.4, WALL_T, ox - 3.55, oy + 1.7, 1.5, wallIntMat, true);
-    addBox(root, 5.9, 3.4, WALL_T, ox + 3.55, oy + 1.7, 1.5, wallIntMat, true);
-    addBox(root, 1.2, 1.0, WALL_T, ox, oy + 2.9, 1.5, wallIntMat, false);
-    createSwingingDoor(`${cfg.id}_front_door`, `Suite ${cfg.id} Door`, ox - 0.6, oy, 1.5, 1.2, 2.4, 0x6b4228, 1, 'z', cfg.id);
+    // Front Divider Wall (z = 1.5) with Widened 1.6-unit Suite Door & 3D Wooden Doorframe
+    addBox(parentGrp, 5.7, 3.4, WALL_T, ox - 3.65, oy + 1.7, 1.5, wallIntMat, true);
+    addBox(parentGrp, 5.7, 3.4, WALL_T, ox + 3.65, oy + 1.7, 1.5, wallIntMat, true);
+    addBox(parentGrp, 1.6, 1.0, WALL_T, ox, oy + 2.9, 1.5, wallIntMat, false);
+    createSwingingDoor(`${cfg.id}_front_door`, `Suite ${cfg.id} Door`, ox - 0.8, oy, 1.5, 1.6, 2.4, 0x6b4228, 1, 'z', cfg.id);
+
+    // 3D Wooden Doorframe (jambs + header) & Interior Baseboards/Crown Moulding
+    const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.45, 0.26), trimWoodMat);
+    jambL.position.set(ox - 0.82, oy + 1.22, 1.5);
+    const jambR = jambL.clone();
+    jambR.position.x = ox + 0.82;
+    const header = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.12, 0.28), trimWoodMat);
+    header.position.set(ox, oy + 2.44, 1.5);
+    const backBase = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.16, 0.08), trimWoodMat);
+    backBase.position.set(ox, oy + 0.08, -5.36);
+    const backCrown = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.14, 0.1), trimWoodMat);
+    backCrown.position.set(ox, oy + 3.28, -5.36);
+    parentGrp.add(jambL, jambR, header, backBase, backCrown);
     // Brass Suite Plaque & Warm Corridor Sconce outside each suite
     const suitePlaque = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.04), brassMat);
     suitePlaque.position.set(ox + 0.95, oy + 1.65, 1.62);
@@ -386,54 +506,55 @@ export function buildDollhouse(flats, specialZones = {}) {
       makeMat(0xf6c96b, 0.3, { emissive: 0xf6b96b, emissiveIntensity: 0.85 })
     );
     suiteSconce.position.set(ox - 1.15, oy + 2.0, 1.62);
-    root.add(suitePlaque, suiteSconce);
+    parentGrp.add(suitePlaque, suiteSconce);
 
     // Outer West & East Walls
-    addBox(root, WALL_T, 3.4, 7.0, ox - 6.5, oy + 1.7, -2.0, wallExtMat, true);
-    addBox(root, WALL_T, 3.4, 7.0, ox + 6.5, oy + 1.7, -2.0, wallExtMat, true);
+    addBox(parentGrp, WALL_T, 3.4, 7.0, ox - 6.5, oy + 1.7, -2.0, wallExtMat, true);
+    addBox(parentGrp, WALL_T, 3.4, 7.0, ox + 6.5, oy + 1.7, -2.0, wallExtMat, true);
 
     // Back Wall (z = -5.5) with Balcony Door
-    addBox(root, 5.8, 3.4, WALL_T, ox - 3.6, oy + 1.7, -5.5, wallExtMat, true);
-    addBox(root, 5.8, 3.4, WALL_T, ox + 3.6, oy + 1.7, -5.5, wallExtMat, true);
-    addBox(root, 1.4, 1.0, WALL_T, ox, oy + 2.9, -5.5, wallExtMat, false);
+    addBox(parentGrp, 5.8, 3.4, WALL_T, ox - 3.6, oy + 1.7, -5.5, wallExtMat, true);
+    addBox(parentGrp, 5.8, 3.4, WALL_T, ox + 3.6, oy + 1.7, -5.5, wallExtMat, true);
+    addBox(parentGrp, 1.4, 1.0, WALL_T, ox, oy + 2.9, -5.5, wallExtMat, false);
     createSwingingDoor(`${cfg.id}_balcony_door`, `${cfg.id} Balcony Door`, ox - 0.7, oy, -5.5, 1.4, 2.4, 0x5d8aa8, 1, 'z', cfg.id);
 
     // Balcony Floor & Railing
     const balcFloor = new THREE.Mesh(new THREE.BoxGeometry(6.4, WALL_T, 2.0), pathMat);
     balcFloor.position.set(ox, oy - WALL_T * 0.5, -6.5);
-    root.add(balcFloor);
-    addBox(root, 6.4, 1.05, 0.12, ox, oy + 0.52, -7.45, ironMat, true);
-    addBox(root, 0.12, 1.05, 2.0, ox - 3.15, oy + 0.52, -6.5, ironMat, true);
-    addBox(root, 0.12, 1.05, 2.0, ox + 3.15, oy + 0.52, -6.5, ironMat, true);
+    parentGrp.add(balcFloor);
+    addBox(parentGrp, 6.4, 1.05, 0.12, ox, oy + 0.52, -7.45, ironMat, true);
+    addBox(parentGrp, 0.12, 1.05, 2.0, ox - 3.15, oy + 0.52, -6.5, ironMat, true);
+    addBox(parentGrp, 0.12, 1.05, 2.0, ox + 3.15, oy + 0.52, -6.5, ironMat, true);
 
-    // Living <-> Bedroom Partition (x = ox - 3.0)
-    addBox(root, WALL_T, 3.4, 1.9, ox - 3.0, oy + 1.7, 0.55, wallIntMat, true);
-    addBox(root, WALL_T, 3.4, 3.9, ox - 3.0, oy + 1.7, -3.55, wallIntMat, true);
-    addBox(root, WALL_T, 1.0, 1.2, ox - 3.0, oy + 2.9, -1.0, wallIntMat, false);
-    createSwingingDoor(`${cfg.id}_bedroom_door`, `${cfg.id} Bedroom Door`, ox - 3.0, oy, -0.4, 1.2, 2.4, 0x7a5136, -1, 'x', cfg.id);
+    // Living <-> Bedroom Partition (x = ox - 3.0) with Widened 1.5-unit Doorway
+    addBox(parentGrp, WALL_T, 3.4, 1.75, ox - 3.0, oy + 1.7, 0.625, wallIntMat, true);
+    addBox(parentGrp, WALL_T, 3.4, 3.75, ox - 3.0, oy + 1.7, -3.625, wallIntMat, true);
+    addBox(parentGrp, WALL_T, 1.0, 1.5, ox - 3.0, oy + 2.9, -1.0, wallIntMat, false);
+    createSwingingDoor(`${cfg.id}_bedroom_door`, `${cfg.id} Bedroom Door`, ox - 3.0, oy, -0.25, 1.5, 2.4, 0x7a5136, -1, 'x', cfg.id);
 
-    // Living <-> Kitchen & Bathroom Partition (x = ox + 3.0)
-    addBox(root, WALL_T, 3.4, 1.7, ox + 3.0, oy + 1.7, 0.65, kitchenWallMat, true);
-    addBox(root, WALL_T, 3.4, 2.0, ox + 3.0, oy + 1.7, -2.6, kitchenWallMat, true);
-    addBox(root, WALL_T, 3.4, 0.9, ox + 3.0, oy + 1.7, -5.05, bathTileMat, true);
-    createSwingingDoor(`${cfg.id}_bathroom_door`, `${cfg.id} Bathroom Door`, ox + 3.0, oy, -3.6, 1.0, 2.4, 0x8ea4b5, -1, 'x', cfg.id);
-    addBox(root, 3.5, 3.4, WALL_T, ox + 4.75, oy + 1.7, -2.8, bathTileMat, true);
+    // Living <-> Kitchen & Bathroom Partition (x = ox + 3.0) with Widened 1.3-unit Bathroom Doorway
+    addBox(parentGrp, WALL_T, 3.4, 1.7, ox + 3.0, oy + 1.7, 0.65, kitchenWallMat, true);
+    addBox(parentGrp, WALL_T, 3.4, 1.85, ox + 3.0, oy + 1.7, -2.525, kitchenWallMat, true);
+    addBox(parentGrp, WALL_T, 3.4, 0.75, ox + 3.0, oy + 1.7, -5.125, bathTileMat, true);
+    createSwingingDoor(`${cfg.id}_bathroom_door`, `${cfg.id} Bathroom Door`, ox + 3.0, oy, -3.45, 1.3, 2.4, 0x8ea4b5, -1, 'x', cfg.id);
+    addBox(parentGrp, 3.5, 3.4, WALL_T, ox + 4.75, oy + 1.7, -2.8, bathTileMat, true);
 
+    // FIX_STUCK_AND_FLOOR2_PROPS
     // Lights & Switch
     const livingLight = new THREE.PointLight(0xffcf82, 3.2, 9.5, 1.5);
     livingLight.position.set(ox, oy + 3.0, -2.0);
-    root.add(livingLight);
+    parentGrp.add(livingLight);
     roomLights.set(cfg.id, livingLight);
 
     const sw = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.06), brassMat);
     sw.position.set(ox + 1.1, oy + 1.45, 1.38);
-    root.add(sw);
+    parentGrp.add(sw);
     registerInteractable(`${cfg.id}_light`, `${cfg.id} Living Light`, 'light', sw, { light: livingLight, initialOn: true, flatId: cfg.id });
 
     // Living Room Furniture, TV, Phone & Drawer
-    addBox(root, 2.2, 0.45, 0.9, ox, oy + 0.22, -1.2, makeMat(cfg.sofa), true);
-    addBox(root, 2.2, 0.55, 0.22, ox, oy + 0.65, -0.82, makeMat(cfg.sofa), false);
-    addBox(root, 1.3, 0.4, 0.75, ox, oy + 0.2, -2.55, makeMat(0x7c5034), true);
+    addBox(parentGrp, 2.2, 0.45, 0.9, ox, oy + 0.22, -1.2, makeMat(cfg.sofa), false);
+    addBox(parentGrp, 2.2, 0.55, 0.22, ox, oy + 0.65, -0.82, makeMat(cfg.sofa), false);
+    addBox(parentGrp, 1.3, 0.4, 0.75, ox, oy + 0.2, -2.55, makeMat(0x7c5034), false);
 
     const tvGroup = new THREE.Group();
     tvGroup.position.set(ox, oy + 0.85, -4.9);
@@ -443,12 +564,12 @@ export function buildDollhouse(flats, specialZones = {}) {
     const tvScreenMat = makeMat(0x111520, 0.3, { emissive: 0x3b82f6, emissiveIntensity: 0.75 });
     const tvScreen = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.74, 0.12), tvScreenMat);
     tvGroup.add(tvStand, tvFrame, tvScreen);
-    root.add(tvGroup);
+    parentGrp.add(tvGroup);
     registerInteractable(`${cfg.id}_tv`, `${cfg.id} TV`, 'tv', tvGroup, { screenMat: tvScreenMat, initialOn: true, flatId: cfg.id });
 
     const phoneMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.24), makeMat(0x1e293b, 0.3, { emissive: 0x6ff2e3, emissiveIntensity: 0.35 }));
     phoneMesh.position.set(ox + 0.35, oy + 0.42, -2.5);
-    root.add(phoneMesh);
+    parentGrp.add(phoneMesh);
     registerInteractable(`${cfg.id}_phone`, `${cfg.id} Phone`, 'phone', phoneMesh, { clueText: cfg.phoneClue, flatId: cfg.id });
 
     const drawerBase = new THREE.Group();
@@ -461,7 +582,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     letter.position.set(0, 0.64, 0.05);
     dTray.add(letter);
     drawerBase.add(dBody, dTray);
-    root.add(drawerBase);
+    parentGrp.add(drawerBase);
     registerInteractable(`${cfg.id}_drawer`, `${cfg.id} Drawer`, 'drawer', dTray, {
       tray: dTray,
       closedZ: 0.05,
@@ -471,7 +592,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     });
 
     // Kitchen Counter, Tap, Cupboard & Dining Table
-    addBox(root, 0.85, 0.9, 3.4, ox + 5.95, oy + 0.45, -0.6, makeMat(0x6b4c38), true);
+    addBox(parentGrp, 0.85, 0.9, 3.4, ox + 5.95, oy + 0.45, -0.6, makeMat(0x6b4c38), false);
     const kTapGroup = new THREE.Group();
     kTapGroup.position.set(ox + 5.8, oy + 0.98, 0.2);
     const kSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.26, 8), brassMat);
@@ -483,7 +604,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     kStream.position.set(-0.08, -0.05, 0);
     kStream.visible = false;
     kTapGroup.add(kSpout, kStream);
-    root.add(kTapGroup);
+    parentGrp.add(kTapGroup);
     registerInteractable(`${cfg.id}_ktap`, `${cfg.id} Kitchen Tap`, 'tap', kTapGroup, { stream: kStream, initialOn: false, flatId: cfg.id });
 
     const cupPivot = new THREE.Group();
@@ -491,7 +612,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     const cupDoor = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, 0.72), makeMat(0x7c553b));
     cupDoor.position.set(0, 0, -0.36);
     cupPivot.add(cupDoor);
-    root.add(cupPivot);
+    parentGrp.add(cupPivot);
     registerInteractable(`${cfg.id}_cupboard`, `${cfg.id} Cupboard`, 'cupboard', cupPivot, {
       pivot: cupPivot,
       currentAngle: 0,
@@ -501,19 +622,19 @@ export function buildDollhouse(flats, specialZones = {}) {
       flatId: cfg.id,
     });
 
-    addBox(root, 1.1, 0.72, 1.1, ox + 4.3, oy + 0.36, 0.1, makeMat(0x7a4e32), true);
+    addBox(parentGrp, 1.1, 0.72, 1.1, ox + 4.3, oy + 0.36, 0.1, makeMat(0x7a4e32), false);
 
     // Bedroom Bed & Work Desk
-    addBox(root, 1.9, 0.42, 1.35, ox - 5.3, oy + 0.21, -3.6, makeMat(0x5a3a29), true);
+    addBox(parentGrp, 1.9, 0.42, 1.35, ox - 5.3, oy + 0.21, -3.6, makeMat(0x5a3a29), false);
     const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.2, 1.25), makeMat(0xf0e6d2));
     mattress.position.set(ox - 5.3, oy + 0.5, -3.6);
     const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, 1.27), makeMat(cfg.blanket));
     blanket.position.set(ox - 5.0, oy + 0.52, -3.6);
-    root.add(mattress, blanket);
-    addBox(root, 1.2, 0.74, 0.65, ox - 4.6, oy + 0.37, 0.55, makeMat(0x6e4730), true);
+    parentGrp.add(mattress, blanket);
+    addBox(parentGrp, 1.2, 0.74, 0.65, ox - 4.6, oy + 0.37, 0.55, makeMat(0x6e4730), false);
 
     // Bathroom Sink & Tap
-    addBox(root, 0.7, 0.85, 0.9, ox + 5.9, oy + 0.42, -4.2, makeMat(0xeef4f7), true);
+    addBox(parentGrp, 0.7, 0.85, 0.9, ox + 5.9, oy + 0.42, -4.2, makeMat(0xeef4f7), false);
     const bTap = new THREE.Group();
     bTap.position.set(ox + 5.75, oy + 0.92, -4.2);
     const bSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 8), brassMat);
@@ -524,7 +645,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     bStream.position.set(-0.06, -0.1, 0);
     bStream.visible = false;
     bTap.add(bSpout, bStream);
-    root.add(bTap);
+    parentGrp.add(bTap);
     registerInteractable(`${cfg.id}_btap`, `${cfg.id} Bathroom Tap`, 'tap', bTap, { stream: bStream, initialOn: false, flatId: cfg.id });
 
     // RICH_SUITE_INTERIOR_DETAILS: Rugs, chandeliers, bookshelves, art, fridge, wardrobe, mirror & balcony set
@@ -542,14 +663,14 @@ export function buildDollhouse(flats, specialZones = {}) {
       makeMat(0xffe4ad, 0.3, { emissive: 0xffc875, emissiveIntensity: 0.8 })
     );
     chanShade.position.set(ox, oy + 2.86, -2.0);
-    root.add(livingRug, chanStem, chanShade);
+    parentGrp.add(livingRug, chanStem, chanShade);
 
     // Bookshelf with colourful books on Living Room east partition
-    addBox(root, 0.42, 1.85, 1.2, ox + 2.68, oy + 0.92, -2.5, woodDark, true);
+    addBox(parentGrp, 0.42, 1.85, 1.2, ox + 2.68, oy + 0.92, -2.5, woodDark, false);
     [0x9b2915, 0x2a6f97, 0xd4af6a, 0x386641].forEach((bCol, bi) => {
       const bookRow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.95), makeMat(bCol, 0.8));
       bookRow.position.set(ox + 2.62, oy + 0.42 + bi * 0.38, -2.5);
-      root.add(bookRow);
+      parentGrp.add(bookRow);
     });
 
     // Framed Painting above Living Room TV
@@ -557,44 +678,44 @@ export function buildDollhouse(flats, specialZones = {}) {
     artFrame.position.set(ox - 1.9, oy + 1.95, -5.36);
     const artImg = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.58, 0.07), makeMat(0x28415c, 0.7));
     artImg.position.set(ox - 1.9, oy + 1.95, -5.35);
-    root.add(artFrame, artImg);
+    parentGrp.add(artFrame, artImg);
 
     // Potted Living Room Plant
     const lPot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.36, 8), potClay);
     lPot.position.set(ox + 2.35, oy + 0.18, -4.9);
     const lLeaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 0), plantGreen);
     lLeaf.position.set(ox + 2.35, oy + 0.56, -4.9);
-    root.add(lPot, lLeaf);
+    parentGrp.add(lPot, lLeaf);
 
     // Bedroom: Rug, Nightstand + Lamp, Wardrobe & Curtains
     const bedRug = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.03, 1.8), makeMat(cfg.sofa, 0.95));
     bedRug.position.set(ox - 4.7, oy + 0.02, -2.2);
-    addBox(root, 0.55, 0.55, 0.55, ox - 5.9, oy + 0.28, -2.4, woodDark, true);
+    addBox(parentGrp, 0.55, 0.55, 0.55, ox - 5.9, oy + 0.28, -2.4, woodDark, false);
     const nsLamp = new THREE.Mesh(
       new THREE.ConeGeometry(0.16, 0.24, 8),
       makeMat(0xffe19c, 0.3, { emissive: 0xffc266, emissiveIntensity: 0.75 })
     );
     nsLamp.position.set(ox - 5.9, oy + 0.72, -2.4);
-    addBox(root, 0.75, 2.2, 1.35, ox - 6.0, oy + 1.1, -0.5, woodDark, true);
+    addBox(parentGrp, 0.75, 2.2, 1.35, ox - 6.0, oy + 1.1, -0.5, woodDark, false);
     const bCurtainL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.6, 0.12), makeMat(cfg.blanket, 0.9));
     bCurtainL.position.set(ox - 5.6, oy + 1.75, -5.32);
     const bCurtainR = bCurtainL.clone();
     bCurtainR.position.x = ox - 4.0;
-    root.add(bedRug, nsLamp, bCurtainL, bCurtainR);
+    parentGrp.add(bedRug, nsLamp, bCurtainL, bCurtainR);
 
     // Kitchen: Refrigerator, Stove + Pot, Upper Cabinets & 2 Dining Chairs
-    addBox(root, 0.8, 2.1, 0.8, ox + 5.9, oy + 1.05, -2.15, makeMat(0xcfd8e3, 0.4, { metalness: 0.25 }), true);
+    addBox(parentGrp, 0.8, 2.1, 0.8, ox + 5.9, oy + 1.05, -2.15, makeMat(0xcfd8e3, 0.4, { metalness: 0.25 }), false);
     const stovePot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.16, 10), ironMat);
     stovePot.position.set(ox + 5.9, oy + 1.0, -1.2);
     const upperCab = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.75, 2.2), woodDark);
     upperCab.position.set(ox + 6.15, oy + 2.35, -0.4);
-    root.add(stovePot, upperCab);
+    parentGrp.add(stovePot, upperCab);
     [-0.72, 0.72].forEach((cz) => {
       const chair = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.48, 0.44), woodDark);
       chair.position.set(ox + 4.3, oy + 0.24, 0.1 + cz);
       const back = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.45, 0.08), woodDark);
       back.position.set(ox + 4.3, oy + 0.65, 0.1 + cz + Math.sign(cz) * 0.18);
-      root.add(chair, back);
+      parentGrp.add(chair, back);
     });
 
     // Bathroom: Vanity Mirror, Towel Rack, Bath Mat & Shower Glass Partition
@@ -615,7 +736,7 @@ export function buildDollhouse(flats, specialZones = {}) {
       new THREE.MeshStandardMaterial({ color: 0xa8e6ff, transparent: true, opacity: 0.28, roughness: 0.15 })
     );
     showerGlass.position.set(ox + 4.2, oy + 1.05, -4.75);
-    root.add(bMirror, towelBar, towel, bathMat, showerGlass);
+    parentGrp.add(bMirror, towelBar, towel, bathMat, showerGlass);
 
     // Balcony: Bistro Table, 2 Chairs & Potted Plant
     const bTable = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 10), ironMat);
@@ -626,7 +747,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     bPot.position.set(ox - 2.4, oy + 0.16, -6.6);
     const bPlant = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), plantGreen);
     bPlant.position.set(ox - 2.4, oy + 0.5, -6.6);
-    root.add(bTable, bLeg, bPot, bPlant);
+    parentGrp.add(bTable, bLeg, bPot, bPlant);
 
     // Selection outline
     const hl = new THREE.LineSegments(
@@ -635,7 +756,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     );
     hl.position.set(ox, oy + 1.7, -3.0);
     hl.visible = false;
-    root.add(hl);
+    parentGrp.add(hl);
     roomHighlights.set(cfg.id, hl);
   }
 
@@ -675,6 +796,7 @@ export function buildDollhouse(flats, specialZones = {}) {
     interactables,
     doors,
     ceilingsGroup,
+    floor2Group,
     updateInteractables,
     elevator: null,
   };

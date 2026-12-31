@@ -70,8 +70,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'v' || e.key === 'V') {
     store.update((st) => {
-      const cur = st.cameraMode || 'pov';
-      st.cameraMode = cur === 'pov' ? 'third' : cur === 'third' ? 'dollhouse' : 'pov';
+      st.cameraMode = (st.cameraMode || 'third') === 'dollhouse' ? 'third' : 'dollhouse';
     });
   }
   if (e.key === 'r' || e.key === 'R') {

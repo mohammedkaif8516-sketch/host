@@ -229,7 +229,7 @@ export function createGameController(store, { onToast, onPowerFX }) {
         st.prologue.transitionTimer -= dt;
         if (st.prologue.transitionTimer <= 0) {
           st.phase = 'mystery';
-          st.cameraMode = 'pov';
+          st.cameraMode = 'third';
         }
       });
       if (store.getState().phase === 'mystery') {

@@ -92,7 +92,7 @@ export function createInitialState() {
     showSettings: false,
     showJournal: false, // used as Case Board
     showCodex: false,
-    cameraMode: 'pov',
+    cameraMode: 'third',
     specialZones: { lobby: true, basement: false, roof: false },
   };
 }
