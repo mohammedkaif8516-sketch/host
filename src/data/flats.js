@@ -1,25 +1,32 @@
-// PHASE10_HOTEL_ROOMS
-// Scalable 4 -> 8 -> 12 -> 16 Hotel Suites (Room 101-404) + Hotel Amenities.
+// PHASE13_MANSION_ROOMS
+// Scalable 4 -> 8 -> 12 -> 16 Heritage Mansion Chambers + Estate Zones.
 
-const HOTEL_PALETTES = [
-  { wallColor: 0xdfd0bc, floorColor: 0x4f3224, rugColor: 0x7c1d2e, lampColor: 0xffc875, props: ['bed', 'easel', 'lamp', 'bookshelf'] },
-  { wallColor: 0xc5d1d8, floorColor: 0x463024, rugColor: 0x1f4e5f, lampColor: 0xffd488, props: ['sofa', 'speaker', 'table', 'lamp'] },
-  { wallColor: 0xd8c7b2, floorColor: 0x563928, rugColor: 0x265c4b, lampColor: 0xffca78, props: ['bed', 'table', 'lamp'] },
-  { wallColor: 0xd6c2d4, floorColor: 0x4a3129, rugColor: 0x5e3463, lampColor: 0xffc280, props: ['sofa', 'bookshelf', 'lamp'] },
+const MANSION_PALETTES = [
+  { wallColor: 0xdccbb5, floorColor: 0x4a2e20, rugColor: 0x6e1f2b, lampColor: 0xffc670, props: ['bed', 'easel', 'lamp', 'bookshelf'] },
+  { wallColor: 0xc2ccd4, floorColor: 0x3f2a1f, rugColor: 0x204754, lampColor: 0xffd082, props: ['sofa', 'speaker', 'table', 'lamp'] },
+  { wallColor: 0xd4c5ae, floorColor: 0x4f3423, rugColor: 0x245242, lampColor: 0xffc876, props: ['bed', 'table', 'lamp'] },
+  { wallColor: 0xd0bfd2, floorColor: 0x442d26, rugColor: 0x542e59, lampColor: 0xffbe7a, props: ['sofa', 'bookshelf', 'lamp'] },
+];
+
+const ROOM_NAMES = [
+  ['Drawing Room', 'Grand Parlour', 'Conservatory', 'Tea Salon'],
+  ['West Study', 'Oak Library', 'Music Room', 'Reading Chamber'],
+  ['Master Suite', 'Portrait Gallery', 'Velvet Chamber', 'East Guestroom'],
+  ['North Attic', 'Clocktower Study', 'Observatory Loft', 'Penthouse Chamber'],
 ];
 
 const COL_LETTERS = ['A', 'B', 'C', 'D'];
 
 export const EXPANSION_TIERS = [
-  { tier: 1, name: 'East Wing (+4 Suites: 103–204)', costRent: 18000, flatsTotal: 8 },
-  { tier: 2, name: '3rd Floor Deluxe (+4 Suites: 301–304)', costRent: 28000, flatsTotal: 12 },
-  { tier: 3, name: '4th Floor Penthouses (+4 Suites: 401–404)', costRent: 40000, flatsTotal: 16 },
+  { tier: 1, name: 'East Wing (+4 Chambers)', costRent: 18000, flatsTotal: 8 },
+  { tier: 2, name: '3rd Floor Gallery (+4 Chambers)', costRent: 28000, flatsTotal: 12 },
+  { tier: 3, name: '4th Floor Attic Wing (+4 Chambers)', costRent: 40000, flatsTotal: 16 },
 ];
 
 export const SPECIAL_ZONES = [
-  { id: 'lobby', name: 'Grand Reception Lobby', icon: '🛎️', costRent: 15000, bonusText: '+10% Room Tariffs' },
+  { id: 'lobby', name: 'Grand Foyer', icon: '🏛️', costRent: 15000, bonusText: '+10% Estate Rent' },
   { id: 'basement', name: 'Wine & Boiler Cellar', icon: '🍷', costRent: 16000, bonusText: '+15% Energy Regen' },
-  { id: 'roof', name: 'Rooftop Sky Lounge', icon: '🍸', costRent: 22000, bonusText: '+5 Nightly Comfort' },
+  { id: 'roof', name: 'Rooftop Conservatory', icon: '🌿', costRent: 22000, bonusText: '+5 Nightly Comfort' },
 ];
 
 export function getAllFlatsForTier(tier = 0) {
@@ -30,13 +37,11 @@ export function getAllFlatsForTier(tier = 0) {
   for (let floor = 0; floor < floors; floor++) {
     for (let col = 0; col < cols; col++) {
       const id = `${floor + 1}${COL_LETTERS[col]}`;
-      const roomNum = (floor + 1) * 100 + (col + 1);
-      const label = floor === 3 ? `Penthouse ${roomNum}` : `Room ${roomNum}`;
-      const pal = HOTEL_PALETTES[(floor * 4 + col) % HOTEL_PALETTES.length];
+      const name = ROOM_NAMES[floor]?.[col] || `Chamber ${id}`;
+      const pal = MANSION_PALETTES[(floor * 4 + col) % MANSION_PALETTES.length];
       list.push({
         id,
-        roomNumber: String(roomNum),
-        label,
+        label: `${name} (${id})`,
         floor,
         col,
         rentMultiplier: +(1.0 + floor * 0.12).toFixed(2),

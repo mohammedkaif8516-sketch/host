@@ -1,41 +1,60 @@
-// PHASE12B_CAMERA_SCROLL_FIX
+// STAGE2B_ROAM_360_CAMERA
 import * as THREE from 'three';
 
 export function createCameraController(camera, domElement, onTap) {
-  let mode = 'pov'; // 'pov' | 'dollhouse'
+  let mode = 'pov'; // 'pov' | 'third' | 'dollhouse'
+  let colliders = [];
 
-  // Dollhouse state
-  const target = new THREE.Vector3(0, 3.3, 0);
-  let distance = 15.5;
-  const minDist = 8.5;
-  const maxDist = 42;
-
-  // First-Person Ghost POV state
-  const povPos = new THREE.Vector3(0, 1.85, 3.85);
+  // Ghost world position (starts outside Front Gate facing the Mansion)
+  const ghostPos = new THREE.Vector3(0, 1.65, 18.2);
   let yaw = 0;
-  let pitch = -0.06;
+  let pitch = -0.05;
   let bobClock = 0;
 
+  // 360° Dollhouse Orbit Map state
+  const target = new THREE.Vector3(6.5, 2.0, 2.0);
+  let mapYaw = 0;
+  let mapPitch = 0.78;
+  let distance = 26;
+
   const keys = new Set();
-  const touchMove = { forward: false, back: false, left: false, right: false, up: false, down: false };
-  let ridePos = null;
-  let onDismount = null;
+  const joyVec = { x: 0, y: 0, up: false, down: false };
 
   const pointers = new Map();
-  let isDragging = false;
   let movedDist = 0;
   let prevMid = null;
   let prevPinchDist = null;
 
-  function applyCamera() {
-    if (mode === 'pov') {
-      povPos.x = THREE.MathUtils.clamp(povPos.x, -18, 18);
-      povPos.y = THREE.MathUtils.clamp(povPos.y, -8.2, 18.5);
-      povPos.z = THREE.MathUtils.clamp(povPos.z, -3.2, 16);
-      pitch = THREE.MathUtils.clamp(pitch, -1.2, 1.2);
+  function resolveCollisions(pos, radius = 0.34) {
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      if (c.active === false) continue;
+      if (pos.y < c.minY - 0.2 || pos.y > c.maxY + 0.2) continue;
+      const cx = Math.max(c.minX, Math.min(pos.x, c.maxX));
+      const cz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+      const dx = pos.x - cx;
+      const dz = pos.z - cz;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        const dist = Math.sqrt(distSq) || 0.0001;
+        const push = radius - dist;
+        pos.x += (dx / dist) * push;
+        pos.z += (dz / dist) * push;
+      }
+    }
+  }
 
-      const bobY = Math.sin(bobClock * 2.4) * 0.045;
-      camera.position.set(povPos.x, povPos.y + bobY, povPos.z);
+  function applyCamera() {
+    // Wide 360° estate bounds (front, sides, back balconies & roof)
+    ghostPos.x = THREE.MathUtils.clamp(ghostPos.x, -28, 36);
+    ghostPos.y = THREE.MathUtils.clamp(ghostPos.y, 0.85, 18.0);
+    ghostPos.z = THREE.MathUtils.clamp(ghostPos.z, -22, 28);
+    pitch = THREE.MathUtils.clamp(pitch, -1.48, 1.48);
+
+    const bob = Math.sin(bobClock * 2.6) * 0.04;
+
+    if (mode === 'pov') {
+      camera.position.set(ghostPos.x, ghostPos.y + bob, ghostPos.z);
       camera.rotation.order = 'YXZ';
       camera.rotation.y = yaw;
       camera.rotation.x = pitch;
@@ -43,99 +62,118 @@ export function createCameraController(camera, domElement, onTap) {
       return;
     }
 
-    target.x = THREE.MathUtils.clamp(target.x, -16, 16);
-    target.y = THREE.MathUtils.clamp(target.y, -8.0, 16.5);
-    distance = THREE.MathUtils.clamp(distance, minDist, maxDist);
-    camera.position.set(target.x, target.y + 1.4, distance);
+    if (mode === 'third') {
+      const cosP = Math.cos(pitch * 0.55);
+      const back = new THREE.Vector3(Math.sin(yaw) * cosP, -Math.sin(pitch * 0.55), Math.cos(yaw) * cosP);
+      let armDist = 2.7;
+      const testPos = new THREE.Vector3();
+      for (let step = 0.4; step <= 2.7; step += 0.25) {
+        testPos.set(ghostPos.x + back.x * step, ghostPos.y + 0.5 + back.y * step, ghostPos.z + back.z * step);
+        const bx = testPos.x;
+        const bz = testPos.z;
+        resolveCollisions(testPos, 0.24);
+        if (Math.hypot(testPos.x - bx, testPos.z - bz) > 0.02) {
+          armDist = Math.max(0.55, step - 0.25);
+          break;
+        }
+      }
+      camera.position.set(
+        ghostPos.x + back.x * armDist,
+        Math.max(0.5, ghostPos.y + 0.5 + back.y * armDist + bob),
+        ghostPos.z + back.z * armDist
+      );
+      camera.lookAt(ghostPos.x, ghostPos.y + 0.15, ghostPos.z);
+      return;
+    }
+
+    // 360° Orbit Dollhouse Map View
+    mapPitch = THREE.MathUtils.clamp(mapPitch, 0.22, 1.45);
+    distance = THREE.MathUtils.clamp(distance, 10, 48);
+    const ox = Math.sin(mapYaw) * Math.cos(mapPitch) * distance;
+    const oy = Math.sin(mapPitch) * distance;
+    const oz = Math.cos(mapYaw) * Math.cos(mapPitch) * distance;
+    camera.position.set(target.x + ox, target.y + oy, target.z + oz);
     camera.lookAt(target);
   }
 
   function getPointerStats() {
     const pts = Array.from(pointers.values());
-    if (pts.length === 1) {
-      return { mid: { x: pts[0].x, y: pts[0].y }, pinch: null };
-    }
-    const mid = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
-    return { mid, pinch: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) };
+    if (pts.length === 1) return { mid: { x: pts[0].x, y: pts[0].y }, pinch: null };
+    return {
+      mid: { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 },
+      pinch: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+    };
   }
+
+  domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
   domElement.addEventListener('pointerdown', (e) => {
     domElement.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    isDragging = true;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button });
     movedDist = 0;
-    const stats = getPointerStats();
-    prevMid = stats.mid;
-    prevPinchDist = stats.pinch;
+    const st = getPointerStats();
+    prevMid = st.mid;
+    prevPinchDist = st.pinch;
   });
 
   domElement.addEventListener('pointermove', (e) => {
     if (!pointers.has(e.pointerId)) return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const stats = getPointerStats();
-
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: prev.btn });
+    const st = getPointerStats();
     if (prevMid) {
-      const dx = stats.mid.x - prevMid.x;
-      const dy = stats.mid.y - prevMid.y;
+      const dx = st.mid.x - prevMid.x;
+      const dy = st.mid.y - prevMid.y;
       movedDist += Math.hypot(dx, dy);
 
-      if (mode === 'pov') {
-        yaw -= dx * 0.0045;
-        pitch -= dy * 0.0038;
+      if (mode === 'dollhouse') {
+        if (prev.btn === 2) {
+          // Right-drag pans map target
+          const right = new THREE.Vector3(Math.cos(mapYaw), 0, -Math.sin(mapYaw));
+          const fwd = new THREE.Vector3(-Math.sin(mapYaw), 0, -Math.cos(mapYaw));
+          target.addScaledVector(right, -dx * 0.03);
+          target.addScaledVector(fwd, dy * 0.03);
+        } else {
+          // Left/touch drag orbits 360° around the entire mansion
+          mapYaw -= dx * 0.006;
+          mapPitch += dy * 0.005;
+        }
       } else {
-        const panSpeed = distance * 0.0014;
-        target.x -= dx * panSpeed;
-        target.y += dy * panSpeed;
+        yaw -= dx * 0.005;
+        pitch -= dy * 0.004;
       }
     }
-
-    if (mode === 'dollhouse' && stats.pinch !== null && prevPinchDist !== null) {
-      distance += (prevPinchDist - stats.pinch) * 0.035;
+    if (mode === 'dollhouse' && st.pinch !== null && prevPinchDist !== null) {
+      distance += (prevPinchDist - st.pinch) * 0.045;
     }
-
-    prevMid = stats.mid;
-    prevPinchDist = stats.pinch;
+    prevMid = st.mid;
+    prevPinchDist = st.pinch;
     applyCamera();
   });
 
   function endPointer(e) {
-    const wasSingleTap = pointers.size === 1 && movedDist < 9;
+    const wasTap = pointers.size === 1 && movedDist < 9;
     pointers.delete(e.pointerId);
     if (pointers.size === 0) {
-      isDragging = false;
       prevMid = null;
       prevPinchDist = null;
-      if (wasSingleTap) {
-        onTap(e.clientX, e.clientY);
-      }
-    } else {
-      const stats = getPointerStats();
-      prevMid = stats.mid;
-      prevPinchDist = stats.pinch;
+      if (wasTap) onTap(e.clientX, e.clientY);
     }
   }
 
   domElement.addEventListener('pointerup', endPointer);
   domElement.addEventListener('pointercancel', endPointer);
-
   domElement.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
-      if (e.shiftKey) {
-        // Shift + Scroll always moves cleanly up/down floors in both POV and Dollhouse
-        if (mode === 'pov') {
-          povPos.y -= e.deltaY * 0.007;
-        } else {
-          target.y -= e.deltaY * 0.007;
-        }
-      } else if (mode === 'pov') {
-        // Move along full 3D gaze vector (including pitch) so looking up & scrolling lifts you back up
+      if (mode === 'dollhouse') {
+        distance += e.deltaY * 0.018;
+      } else {
         const cosP = Math.cos(pitch);
         const lookDir = new THREE.Vector3(-Math.sin(yaw) * cosP, Math.sin(pitch), -Math.cos(yaw) * cosP);
-        povPos.addScaledVector(lookDir, -e.deltaY * 0.0065);
-      } else {
-        distance += e.deltaY * 0.012;
+        ghostPos.addScaledVector(lookDir, -e.deltaY * 0.006);
+        resolveCollisions(ghostPos);
       }
       applyCamera();
     },
@@ -146,108 +184,85 @@ export function createCameraController(camera, domElement, onTap) {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     keys.add(e.code);
   });
-
-  window.addEventListener('keyup', (e) => {
-    keys.delete(e.code);
-  });
-
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => {
     keys.clear();
-    clearMoveInputs();
+    joyVec.x = 0;
+    joyVec.y = 0;
+    joyVec.up = false;
+    joyVec.down = false;
   });
 
-  function setMode(nextMode) {
-    const clean = nextMode === 'dollhouse' ? 'dollhouse' : 'pov';
-    if (clean !== mode) {
-      mode = clean;
-      applyCamera();
-    }
-  }
-
-  function setMoveInput(dir, active) {
-    if (dir in touchMove) touchMove[dir] = Boolean(active);
-  }
-
-  function clearMoveInputs() {
-    Object.keys(touchMove).forEach((k) => {
-      touchMove[k] = false;
-    });
-  }
-
-  function resetView() {
-    povPos.set(0, 1.85, 3.85);
-    yaw = 0;
-    pitch = -0.06;
-    target.set(0, 3.3, 0);
-    distance = 15.5;
-    applyCamera();
-  }
-
-  function setRidePos(vec3, dismountCb = null) {
-    ridePos = vec3;
-    onDismount = dismountCb;
-  }
-
   function update(dt) {
-    if (mode !== 'pov') return;
-    bobClock += dt;
-
-    const moving =
-      keys.has('KeyW') ||
-      keys.has('ArrowUp') ||
-      touchMove.forward ||
-      keys.has('KeyS') ||
-      keys.has('ArrowDown') ||
-      touchMove.back ||
-      keys.has('KeyD') ||
-      keys.has('ArrowRight') ||
-      touchMove.right ||
-      keys.has('KeyA') ||
-      keys.has('ArrowLeft') ||
-      touchMove.left ||
-      keys.has('KeyE') ||
-      keys.has('PageUp') ||
-      touchMove.up ||
-      keys.has('KeyQ') ||
-      keys.has('PageDown') ||
-      touchMove.down;
-
-    if (ridePos) {
-      if (moving) {
-        ridePos = null;
-        onDismount?.();
-      } else {
-        povPos.x += (ridePos.x - povPos.x) * Math.min(1, dt * 8);
-        povPos.y += (ridePos.y + 0.35 - povPos.y) * Math.min(1, dt * 10);
-        povPos.z += (ridePos.z + 0.15 - povPos.z) * Math.min(1, dt * 8);
-        applyCamera();
-        return;
-      }
+    if (mode === 'dollhouse') {
+      applyCamera();
+      return;
     }
-
-    const speed = 5.2 * dt;
+    bobClock += dt;
+    const speed = 5.0 * dt;
     const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
 
-    if (keys.has('KeyW') || keys.has('ArrowUp') || touchMove.forward) povPos.addScaledVector(fwd, speed);
-    if (keys.has('KeyS') || keys.has('ArrowDown') || touchMove.back) povPos.addScaledVector(fwd, -speed);
-    if (keys.has('KeyD') || keys.has('ArrowRight') || touchMove.right) povPos.addScaledVector(right, speed);
-    if (keys.has('KeyA') || keys.has('ArrowLeft') || touchMove.left) povPos.addScaledVector(right, -speed);
-    if (keys.has('KeyE') || keys.has('PageUp') || touchMove.up) povPos.y += 4.5 * dt;
-    if (keys.has('KeyQ') || keys.has('PageDown') || touchMove.down) povPos.y -= 4.5 * dt;
+    let moveF = -joyVec.y;
+    let moveR = joyVec.x;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) moveF += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) moveF -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) moveR += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) moveR -= 1;
 
+    ghostPos.addScaledVector(fwd, moveF * speed);
+    ghostPos.addScaledVector(right, moveR * speed);
+
+    if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('PageUp') || joyVec.up) {
+      ghostPos.y += 3.6 * dt;
+    }
+    if (keys.has('KeyQ') || keys.has('PageDown') || joyVec.down) {
+      ghostPos.y -= 3.6 * dt;
+    }
+
+    // Smoothly climb the Lobby Grand Staircase to Floor 2
+    if (ghostPos.x > -6.3 && ghostPos.x < -4.0 && ghostPos.z >= 1.6 && ghostPos.z <= 6.4) {
+      const stairT = THREE.MathUtils.clamp((6.2 - ghostPos.z) / 4.2, 0, 1);
+      const targetStairY = 1.65 + stairT * 3.6;
+      ghostPos.y += (targetStairY - ghostPos.y) * Math.min(1, dt * 10);
+    }
+
+    resolveCollisions(ghostPos);
     applyCamera();
   }
 
   applyCamera();
   return {
-    applyCamera,
-    setMode,
-    setMoveInput,
-    clearMoveInputs,
-    resetView,
-    setRidePos,
+    setColliders: (list) => (colliders = list || []),
+    setMode: (m) => {
+      mode = m === 'third' || m === 'dollhouse' ? m : 'pov';
+      applyCamera();
+    },
+    setJoystick: (x, y) => {
+      joyVec.x = x;
+      joyVec.y = y;
+    },
+    setVertical: (dir, active) => {
+      if (dir === 'up') joyVec.up = active;
+      if (dir === 'down') joyVec.down = active;
+    },
+    clearMoveInputs: () => {
+      joyVec.x = 0;
+      joyVec.y = 0;
+      joyVec.up = false;
+      joyVec.down = false;
+    },
+    resetView: () => {
+      ghostPos.set(0, 1.65, 18.2);
+      yaw = 0;
+      pitch = -0.05;
+      target.set(6.5, 2.0, 2.0);
+      mapYaw = 0;
+      mapPitch = 0.78;
+      distance = 26;
+      applyCamera();
+    },
+    getGhostState: () => ({ pos: ghostPos, yaw }),
     update,
-    isDragging: () => isDragging,
   };
 }

@@ -24,6 +24,8 @@ const controller = createGameController(store, {
 
 sceneEngine = createSceneEngine(canvas, floatingLayer, store, {
   onClueTap: (clueId) => controller.tapClue(clueId),
+  onInteractMsg: (msg) => hud?.pushToast(msg),
+  onClueDiscovered: (obj) => controller.discoverObjectClue(obj),
   onSelect: (flatId, propId) => {
     audio.unlock();
     audio.playUI('select');
@@ -63,9 +65,13 @@ window.addEventListener('keydown', (e) => {
       st.showCodex = !st.showCodex;
     });
   }
+  if (e.key === 'e' || e.key === 'E') {
+    sceneEngine?.interactFocused?.();
+  }
   if (e.key === 'v' || e.key === 'V') {
     store.update((st) => {
-      st.cameraMode = (st.cameraMode || 'pov') === 'pov' ? 'dollhouse' : 'pov';
+      const cur = st.cameraMode || 'pov';
+      st.cameraMode = cur === 'pov' ? 'third' : cur === 'third' ? 'dollhouse' : 'pov';
     });
   }
   if (e.key === 'r' || e.key === 'R') {
@@ -88,25 +94,51 @@ function frame(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
+  // STAGE1_MAIN_CLEANUP
   controller.tick(dt);
   sceneEngine.render(dt);
-  // Wire mobile/desktop on-screen Ghost POV float pad
+  requestAnimationFrame(frame);
+}
+
+// Smooth virtual thumb joystick for mobile & desktop touch
+let joyActiveId = null;
 hudRoot.addEventListener('pointerdown', (e) => {
-  const b = e.target.closest('button[data-move]');
-  if (b) sceneEngine.setMoveInput(b.dataset.move, true);
+  const joy = e.target.closest('#ghost-joystick');
+  if (!joy) return;
+  joyActiveId = e.pointerId;
+  joy.setPointerCapture(e.pointerId);
+});
+hudRoot.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== joyActiveId) return;
+  const joy = hudRoot.querySelector('#ghost-joystick');
+  const knob = hudRoot.querySelector('#ghost-joy-knob');
+  if (!joy || !knob) return;
+  const r = joy.getBoundingClientRect();
+  const dx = e.clientX - (r.left + r.width * 0.5);
+  const dy = e.clientY - (r.top + r.height * 0.5);
+  const maxR = r.width * 0.36;
+  const dist = Math.hypot(dx, dy) || 1;
+  const clamped = Math.min(dist, maxR);
+  const nx = (dx / dist) * (clamped / maxR);
+  const ny = (dy / dist) * (clamped / maxR);
+  knob.style.transform = `translate(calc(-50% + ${nx * maxR}px), calc(-50% + ${ny * maxR}px))`;
+  sceneEngine.setJoystick(nx, ny);
 });
 ['pointerup', 'pointercancel'].forEach((evt) => {
-  window.addEventListener(evt, () => {
-    sceneEngine?.clearMoveInputs?.();
+  window.addEventListener(evt, (e) => {
+    if (e.pointerId === joyActiveId || evt === 'pointercancel') {
+      joyActiveId = null;
+      const knob = hudRoot.querySelector('#ghost-joy-knob');
+      if (knob) knob.style.transform = 'translate(-50%, -50%)';
+      sceneEngine?.clearMoveInputs?.();
+    }
   });
 });
-
-requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
-}
+
 requestAnimationFrame(frame);

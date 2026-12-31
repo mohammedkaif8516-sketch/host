@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { buildDollhouse, getFlatWorldCenter, ROOM_H, WALL_T } from './building.js';
+import { buildDollhouse, getFlatWorldCenter, getFlatOrigin, ROOM_H, WALL_T } from './building.js';
 import { createTenantMesh } from './tenantMesh.js';
 import { createEffectsManager } from './effects.js';
 import { createCameraController } from './cameraController.js';
 
-export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onClueTap }) {
+export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onClueTap, onInteractMsg, onClueDiscovered }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0x0b1326, 1);
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -47,10 +47,8 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     scene.add(starsMesh);
   }
 
-  let { root: buildingRoot, roomHighlights, propMap, roomLights, elevator } = buildDollhouse(
-    store.getState().flats,
-    store.getState().specialZones
-  );
+  let builtWorld = buildDollhouse(store.getState().flats, store.getState().specialZones);
+  let { root: buildingRoot, roomHighlights, propMap, roomLights, elevator } = builtWorld;
   scene.add(buildingRoot);
 
   function getCols(state) {
@@ -59,12 +57,13 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
 
   function rebuildBuilding() {
     scene.remove(buildingRoot);
-    const built = buildDollhouse(store.getState().flats, store.getState().specialZones);
-    buildingRoot = built.root;
-    roomHighlights = built.roomHighlights;
-    propMap = built.propMap;
-    roomLights = built.roomLights;
-    elevator = built.elevator;
+    builtWorld = buildDollhouse(store.getState().flats, store.getState().specialZones);
+    buildingRoot = builtWorld.root;
+    roomHighlights = builtWorld.roomHighlights;
+    propMap = builtWorld.propMap;
+    roomLights = builtWorld.roomLights;
+    elevator = builtWorld.elevator;
+    camCtrl.setColliders(builtWorld.colliders);
     scene.add(buildingRoot);
   }
 
@@ -84,6 +83,7 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
   });
   miraRig.group.visible = false;
   scene.add(miraRig.group);
+  const ROOM_D = 3.6;
   // PHASE12_3D_THREATS_AND_CARE: 3D Threat Actors (Rohan, Milo Cat, Dr. Sen, Watchman, Aarav) & 3D Care Props
   function build3DThreatActor(threatId) {
     const g = new THREE.Group();
@@ -240,32 +240,70 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
   const dustMotes = new THREE.Points(moteGeo, moteMat);
   scene.add(dustMotes);
 
+  // PLAYER_PHYSICAL_BODY_AND_AURA: Full articulated humanoid body (Alive Hotelier & Spectral Ghost with Aura)
   const ghostAvatar = new THREE.Group();
-  const ghostBody = new THREE.Mesh(
-    new THREE.ConeGeometry(0.32, 0.85, 8),
-    new THREE.MeshStandardMaterial({
+
+  const pSkinMat = new THREE.MeshStandardMaterial({ color: 0xc88d65, flatShading: true, roughness: 0.75, transparent: true, opacity: 1 });
+  const pHairMat = new THREE.MeshStandardMaterial({ color: 0x1a1620, flatShading: true, roughness: 0.8, transparent: true, opacity: 1 });
+  const pSuitMat = new THREE.MeshStandardMaterial({ color: 0x5c1b29, flatShading: true, roughness: 0.7, transparent: true, opacity: 1 });
+  const pPantsMat = new THREE.MeshStandardMaterial({ color: 0x1c2230, flatShading: true, roughness: 0.8, transparent: true, opacity: 1 });
+  const pBrassMat = new THREE.MeshStandardMaterial({ color: 0xd4af6a, flatShading: true, roughness: 0.35, metalness: 0.4, transparent: true, opacity: 1 });
+  const playerMats = [pSkinMat, pHairMat, pSuitMat, pPantsMat, pBrassMat];
+
+  const pTorso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.26), pSuitMat);
+  pTorso.position.y = 0.88;
+  pTorso.castShadow = true;
+  const pCollar = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.1, 0.28), pBrassMat);
+  pCollar.position.y = 1.14;
+  const pHead = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), pSkinMat);
+  pHead.position.y = 1.4;
+  pHead.castShadow = true;
+  const pHair = new THREE.Mesh(new THREE.SphereGeometry(0.23, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.58), pHairMat);
+  pHair.position.y = 1.44;
+
+  const pLegGeo = new THREE.BoxGeometry(0.15, 0.54, 0.16);
+  const pLegL = new THREE.Mesh(pLegGeo, pPantsMat);
+  pLegL.position.set(-0.12, 0.28, 0);
+  const pLegR = new THREE.Mesh(pLegGeo, pPantsMat);
+  pLegR.position.set(0.12, 0.28, 0);
+
+  const pArmGeo = new THREE.BoxGeometry(0.12, 0.46, 0.12);
+  const pArmL = new THREE.Mesh(pArmGeo, pSuitMat);
+  pArmL.position.set(-0.31, 0.88, 0);
+  const pArmR = new THREE.Mesh(pArmGeo, pSuitMat);
+  pArmR.position.set(0.31, 0.88, 0);
+
+  // Ghostly Aura: translucent spectral shell, orbiting wisp rings & soft aura light
+  const auraGroup = new THREE.Group();
+  const auraShell = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.52, 1.75, 12, 1, true),
+    new THREE.MeshBasicMaterial({
       color: 0x6ff2e3,
-      emissive: 0x3ad6c5,
-      emissiveIntensity: 0.75,
       transparent: true,
-      opacity: 0.68,
-      flatShading: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
     })
   );
-  ghostBody.position.y = 0.45;
-  const ghostHead = new THREE.Mesh(
-    new THREE.DodecahedronGeometry(0.24, 0),
-    ghostBody.material
+  auraShell.position.y = 0.9;
+  const auraRing1 = new THREE.Mesh(
+    new THREE.TorusGeometry(0.55, 0.025, 6, 18),
+    new THREE.MeshBasicMaterial({ color: 0x8ef9ec, transparent: true, opacity: 0.65 })
   );
-  ghostHead.position.y = 0.92;
-  const gEyeMat = new THREE.MeshBasicMaterial({ color: 0x0b1326 });
-  const gEyeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.03), gEyeMat);
-  gEyeL.position.set(-0.08, 0.94, 0.21);
-  const gEyeR = gEyeL.clone();
-  gEyeR.position.x = 0.08;
-  ghostAvatar.add(ghostBody, ghostHead, gEyeL, gEyeR);
-  ghostAvatar.position.set(-2.7, 2.2, 1.3);
+  auraRing1.rotation.x = Math.PI / 2;
+  auraRing1.position.y = 0.35;
+  const auraRing2 = auraRing1.clone();
+  auraRing2.position.y = 1.15;
+  auraRing2.scale.setScalar(0.85);
+  const auraLight = new THREE.PointLight(0x6ff2e3, 2.2, 6.5, 1.6);
+  auraLight.position.set(0, 1.1, 0);
+  auraGroup.add(auraShell, auraRing1, auraRing2, auraLight);
+  auraGroup.visible = false;
+
+  ghostAvatar.add(pTorso, pCollar, pHead, pHair, pLegL, pLegR, pArmL, pArmR, auraGroup);
+  ghostAvatar.position.set(0, 0, 18.2);
   scene.add(ghostAvatar);
+  let lastPlayerPos = new THREE.Vector3(0, 0, 18.2);
 
   const flickerTimers = new Map();
   let animClock = 0;
@@ -289,6 +327,49 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
   const raycaster = new THREE.Raycaster();
   const pointerNDC = new THREE.Vector2();
 
+  // STAGE1_INTERACT_AND_MINIMAP
+  let focusedObject = null;
+  const promptEl = document.createElement('button');
+  promptEl.type = 'button';
+  promptEl.className = 'interact-prompt hud-interactive';
+  promptEl.style.display = 'none';
+  floatingLayer.appendChild(promptEl);
+
+  const minimapCanvas = document.createElement('canvas');
+  minimapCanvas.width = 136;
+  minimapCanvas.height = 136;
+  minimapCanvas.className = 'minimap-canvas';
+  floatingLayer.appendChild(minimapCanvas);
+  const mmCtx = minimapCanvas.getContext('2d');
+
+  function interactWithObject(obj) {
+    if (!obj) return;
+    if (obj.kind === 'door' || obj.kind === 'cupboard' || obj.kind === 'drawer') {
+      obj.open = !obj.open;
+      onInteractMsg?.(`${obj.open ? 'Opened' : 'Closed'} ${obj.label}.`);
+      if (obj.open && obj.clueText) onInteractMsg?.(`🔍 ${obj.clueText}`);
+    } else if (obj.kind === 'light' || obj.kind === 'tap' || obj.kind === 'tv') {
+      obj.on = !obj.on;
+      onInteractMsg?.(`Switched ${obj.label} ${obj.on ? 'ON' : 'OFF'}.`);
+    } else if (obj.kind === 'phone') {
+      onInteractMsg?.(`📱 ${obj.clueText || 'Checked phone.'}`);
+    }
+    onClueDiscovered?.(obj);
+    // Tenant living in this flat reacts (investigates)
+    const targetTenant = store.getState().tenants.find((t) => !t.evicted && t.flatId === obj.flatId);
+    const tRig = targetTenant ? tenantRigs.get(targetTenant.id) : null;
+    if (tRig && obj.mesh) {
+      const wp = new THREE.Vector3();
+      obj.mesh.getWorldPosition(wp);
+      tRig.triggerReaction('investigate', wp);
+    }
+  }
+
+  promptEl.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    interactWithObject(focusedObject);
+  });
+
   function handleTap(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -298,6 +379,12 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     for (const hit of hits) {
       const ud = hit.object.userData;
       if (ud && ud.interactable) {
+        if (ud.type === 'object' && ud.objId) {
+          const obj = builtWorld.interactables?.find((x) => x.id === ud.objId);
+          if (obj) interactWithObject(obj);
+          onSelect(ud.flatId || '1A', null);
+          return;
+        }
         onSelect(ud.flatId, ud.type === 'prop' ? ud.propId : null);
         return;
       }
@@ -305,6 +392,7 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
   }
 
   const camCtrl = createCameraController(camera, canvas, handleTap);
+  camCtrl.setColliders(builtWorld.colliders);
 
   function applyGraphics(presetKey) {
     const p = CONFIG.GRAPHICS_PRESETS[presetKey] || CONFIG.GRAPHICS_PRESETS.medium;
@@ -412,17 +500,35 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
         badgeEls.set(t.id, badge);
       }
 
-      if (t.evicted) {
+      // MURDER_MYSTERY_ENGINE_PROLOGUE: Empty building in prologue; applicant physically walks up to Landlord's Desk
+      if (state.phase === 'prologue') {
+        if (t.id === state.prologue?.currentApplicantId) {
+          rig.group.visible = true;
+          const az = state.prologue.applicantZ ?? 16.2;
+          // Auto-swing Front Gate & Main Door open as applicant walks through
+          if (az < 16.4 && az > 14.0 && builtWorld.doors?.get('front_gate')) builtWorld.doors.get('front_gate').open = true;
+          if (az < 8.4 && az > 6.0 && builtWorld.doors?.get('main_door')) builtWorld.doors.get('main_door').open = true;
+          rig.group.position.set(1.8, 0, az);
+          rig.group.rotation.y = Math.PI;
+          badge.style.display = 'none';
+          return;
+        }
+        if (!t.rented) {
+          rig.group.visible = false;
+          badge.style.display = 'none';
+          return;
+        }
+      }
+
+      if (t.evicted || !t.rented) {
         rig.group.visible = false;
         badge.style.display = 'none';
         return;
       }
 
       rig.group.visible = true;
-      const flat = state.flats.find((f) => f.id === t.flatId);
-      const center = getFlatWorldCenter(flat, getCols(state));
-      const simDt = state.phase === 'evening' ? dt * state.timeScale : dt * 0.25;
-      rig.update(simDt, t.mood, center.x, center.y - ROOM_H * 0.5 + WALL_T, 0.35);
+      const orig = getFlatOrigin(t.flatId);
+      rig.update(dt, t.mood, orig.x, orig.y, 0.35, builtWorld.doors);
 
       // Project head position to screen for floating badge
       projVec.set(rig.group.position.x, rig.group.position.y + 1.85, rig.group.position.z);
@@ -485,22 +591,120 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
 
     animClock += dt;
 
-    // Update Dual-Mode Camera (Ghost POV / Dollhouse) & Animated 3D Elevator
-    elevator?.update(dt);
-    camCtrl.setMode(state.cameraMode || 'pov');
-    if (state.ridingElevator && (state.cameraMode || 'pov') === 'pov' && elevator) {
-      camCtrl.setRidePos(elevator.getCabWorldPos(), () => {
-        store.update((st) => {
-          st.ridingElevator = false;
-        });
-      });
-    } else {
-      camCtrl.setRidePos(null);
-    }
+    // Update interactive doors/drawers/taps/TVs, Camera, Ghost Avatar & Minimap
+    builtWorld.updateInteractables?.(dt);
+    const camMode = state.cameraMode || 'pov';
+    if (builtWorld.ceilingsGroup) builtWorld.ceilingsGroup.visible = camMode !== 'dollhouse';
+    camCtrl.setMode(camMode);
     camCtrl.update(dt);
 
-    // Hide 3rd-person ghost avatar when playing in 1st-person Ghost POV
-    ghostAvatar.visible = (state.cameraMode || 'pov') !== 'pov';
+    const gState = camCtrl.getGhostState();
+    const isGhostForm = state.phase !== 'prologue';
+    const movedSpeed = Math.hypot(gState.pos.x - lastPlayerPos.x, gState.pos.z - lastPlayerPos.z) / Math.max(0.001, dt);
+    lastPlayerPos.copy(gState.pos);
+
+    // Update Alive vs. Ghostly Aura materials
+    auraGroup.visible = isGhostForm;
+    playerMats.forEach((m) => {
+      m.opacity = isGhostForm ? 0.66 : 1.0;
+      m.emissive.setHex(isGhostForm ? 0x2ad4c2 : 0x000000);
+      m.emissiveIntensity = isGhostForm ? 0.42 : 0;
+    });
+    if (isGhostForm) {
+      auraRing1.rotation.z = animClock * 1.8;
+      auraRing2.rotation.z = -animClock * 2.2;
+      auraShell.scale.x = 1 + Math.sin(animClock * 3.5) * 0.06;
+      auraShell.scale.z = 1 + Math.cos(animClock * 3.5) * 0.06;
+    }
+
+    // Physical body visible in 3rd-person (and aura light always follows player)
+    ghostAvatar.visible = camMode === 'third';
+    ghostAvatar.position.set(
+      gState.pos.x,
+      gState.pos.y - 1.55 + (isGhostForm ? Math.sin(animClock * 2.8) * 0.08 : 0),
+      gState.pos.z
+    );
+    ghostAvatar.rotation.y = gState.yaw + Math.PI;
+
+    // Articulated limb swing when moving
+    const swing = movedSpeed > 0.25 ? Math.sin(animClock * 9) * 0.5 : 0;
+    pLegL.rotation.x = swing;
+    pLegR.rotation.x = -swing;
+    pArmL.rotation.x = -swing * 0.7;
+    pArmR.rotation.x = swing * 0.7;
+
+    // Center-screen object look prompt in 1st/3rd person
+    focusedObject = null;
+    if (camMode !== 'dollhouse' && (state.phase === 'mystery' || state.phase === 'prologue')) {
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const hits = raycaster.intersectObjects(buildingRoot.children, true);
+      for (const h of hits) {
+        if (h.distance > 4.6) break;
+        const ud = h.object.userData;
+        if (ud && ud.type === 'object' && ud.objId) {
+          focusedObject = builtWorld.interactables?.find((x) => x.id === ud.objId) || null;
+          break;
+        }
+      }
+    }
+    if (focusedObject) {
+      const verb =
+        focusedObject.kind === 'door' || focusedObject.kind === 'drawer' || focusedObject.kind === 'cupboard'
+          ? focusedObject.open ? 'Close' : 'Open'
+          : focusedObject.kind === 'phone'
+          ? 'Inspect'
+          : focusedObject.on ? 'Switch Off' : 'Switch On';
+      promptEl.style.display = 'inline-flex';
+      promptEl.textContent = `[E / Tap] ${verb} ${focusedObject.label}`;
+    } else {
+      promptEl.style.display = 'none';
+    }
+
+    // STAGE2_FLOOR_MINIMAP: Floor-aware 2D Minimap (F1: 1A/1B/Lobby/Garden, F2: 2A/2B/Corridor)
+    if (mmCtx) {
+      const onFloor2 = gState.pos.y >= 3.4;
+      mmCtx.fillStyle = '#0d1528';
+      mmCtx.fillRect(0, 0, 136, 136);
+      const mapX = (wx) => 38 + wx * 3.6;
+      const mapZ = (wz) => 44 + wz * 3.6;
+
+      // West & East Flats on active floor
+      mmCtx.fillStyle = '#24334d';
+      mmCtx.fillRect(mapX(-6.5), mapZ(-5.5), 13 * 3.6, 7 * 3.6);
+      mmCtx.fillRect(mapX(6.9), mapZ(-5.5), 13 * 3.6, 7 * 3.6);
+
+      // Lobby / Corridor
+      mmCtx.fillStyle = '#332e42';
+      mmCtx.fillRect(mapX(-6.5), mapZ(1.5), 26.4 * 3.6, (onFloor2 ? 3.0 : 6.0) * 3.6);
+
+      // Garden (Floor 1 only)
+      if (!onFloor2) {
+        mmCtx.fillStyle = '#1b3829';
+        mmCtx.fillRect(mapX(-6.5), mapZ(7.5), 26.4 * 3.6, 8.5 * 3.6);
+      }
+
+      // Floor label
+      mmCtx.fillStyle = '#a6b4cc';
+      mmCtx.font = 'bold 10px sans-serif';
+      mmCtx.fillText(onFloor2 ? 'FLOOR 2 (2A · 2B)' : 'FLOOR 1 (1A · 1B)', 8, 14);
+
+      // Tenants on active floor
+      tenantRigs.forEach((r) => {
+        if (!r.group.visible) return;
+        const tOnF2 = r.group.position.y >= 2.5;
+        if (tOnF2 !== onFloor2) return;
+        mmCtx.fillStyle = '#f6b96b';
+        mmCtx.beginPath();
+        mmCtx.arc(mapX(r.group.position.x), mapZ(r.group.position.z), 3, 0, Math.PI * 2);
+        mmCtx.fill();
+      });
+
+      // Ghost dot
+      mmCtx.fillStyle = '#6ff2e3';
+      mmCtx.beginPath();
+      mmCtx.arc(mapX(gState.pos.x), mapZ(gState.pos.z), 3.8, 0, Math.PI * 2);
+      mmCtx.fill();
+    }
 
     // Glide translucent Ghost Landlord smoothly toward selected flat
     const selFlat = state.flats.find((f) => f.id === state.selectedFlatId);
@@ -544,7 +748,7 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
 
       if (activeThreat.id === 'greedy_developer') {
         // Rohan Sethi physically walks up the red carpet toward the Grand Hotel entrance!
-        const walkProg = Math.min(1, (CONFIG.EVENING_DURATION_SEC - state.timeLeft) / 10);
+        const walkProg = Math.min(1, (90 - (state.timeLeft || 0)) / 10);
         const zPos = countered ? 9.5 : 9.2 - walkProg * 5.6 + Math.sin(animClock * 0.9) * 0.45;
         const xPos = countered ? 3.5 : Math.sin(animClock * 0.7) * 0.8;
         if (tMesh.userData.rig) {
@@ -664,7 +868,9 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     applyGraphics,
     triggerPowerFX,
     rebuildBuilding,
-    setMoveInput: (dir, active) => camCtrl.setMoveInput(dir, active),
+    setJoystick: (x, y) => camCtrl.setJoystick(x, y),
+    setVertical: (dir, active) => camCtrl.setVertical(dir, active),
+    interactFocused: () => interactWithObject(focusedObject),
     clearMoveInputs: () => camCtrl.clearMoveInputs(),
     resetCamera: () => camCtrl.resetView(),
   };
