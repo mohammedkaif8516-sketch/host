@@ -96,7 +96,58 @@ function frame(now) {
   // STAGE1_MAIN_CLEANUP
   controller.tick(dt);
   sceneEngine.render(dt);
-  requestAnimationFrame(frame);
+  // MOBILE_FORCE_FULLSCREEN_LANDSCAPE: Enforce fullscreen + landscape on mobile touch devices
+const isMobileTouch = () =>
+  window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+const gateEl = document.createElement('div');
+gateEl.id = 'mobile-landscape-gate';
+gateEl.innerHTML = `
+  <div class="gate-icon">📱↻</div>
+  <h2>Landscape Fullscreen Required</h2>
+  <p>Rotate your device horizontally and tap below to enter fullscreen mode.</p>
+  <button class="btn btn-primary" id="enter-mobile-fs" style="padding:10px 20px;font-size:15px;">Tap to Play Fullscreen</button>
+`;
+document.body.appendChild(gateEl);
+
+async function enterFullscreenLandscape() {
+  const docEl = document.documentElement;
+  try {
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+      if (req) await req.call(docEl);
+    }
+  } catch {}
+  try {
+    if (screen.orientation && screen.orientation.lock) {
+      await screen.orientation.lock('landscape');
+    }
+  } catch {}
+  updateMobileGate();
+}
+
+function updateMobileGate() {
+  if (!isMobileTouch()) {
+    gateEl.classList.remove('visible');
+    return;
+  }
+  const isPortrait = window.innerHeight > window.innerWidth;
+  const isFS = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  gateEl.classList.toggle('visible', isPortrait || !isFS);
+}
+
+gateEl.addEventListener('click', () => {
+  audio.unlock();
+  enterFullscreenLandscape();
+});
+
+window.addEventListener('resize', updateMobileGate);
+window.addEventListener('orientationchange', updateMobileGate);
+document.addEventListener('fullscreenchange', updateMobileGate);
+document.addEventListener('webkitfullscreenchange', updateMobileGate);
+updateMobileGate();
+
+requestAnimationFrame(frame);
 }
 
 // Smooth virtual thumb joystick for mobile & desktop touch

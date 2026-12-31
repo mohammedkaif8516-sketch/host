@@ -5,8 +5,9 @@ export function createCameraController(camera, domElement, onTap) {
   let mode = 'third'; // 'third' (elevated follow) | 'dollhouse' (full map)
   let colliders = [];
 
-  // Character world position (starts in Grand Hotel Lobby)
+  // NO_VIBRATION_SMOOTH_CAM: Character world position + smoothed camera anchor
   const ghostPos = new THREE.Vector3(0, 1.15, 4.2);
+  const smoothPos = ghostPos.clone();
   let camYaw = 0;          // 0 = looking north (-Z) into the hotel suites
   let facingYaw = Math.PI; // direction character body faces
   let camZoom = 7.2;       // elevated follow distance
@@ -96,12 +97,12 @@ export function createCameraController(camera, domElement, onTap) {
     const pitchAngle = 0.78; // ~45 deg downward view
     const horiz = Math.cos(pitchAngle) * camZoom;
     const vert = Math.sin(pitchAngle) * camZoom;
-    const cx = ghostPos.x + Math.sin(camYaw) * horiz;
-    const cy = ghostPos.y + vert;
-    const cz = ghostPos.z + Math.cos(camYaw) * horiz;
+    const cx = smoothPos.x + Math.sin(camYaw) * horiz;
+    const cy = smoothPos.y + vert;
+    const cz = smoothPos.z + Math.cos(camYaw) * horiz;
 
     camera.position.set(cx, cy, cz);
-    camera.lookAt(ghostPos.x, ghostPos.y - 0.15, ghostPos.z);
+    camera.lookAt(smoothPos.x, smoothPos.y - 0.15, smoothPos.z);
   }
 
   function getPointerStats() {
@@ -202,8 +203,8 @@ export function createCameraController(camera, domElement, onTap) {
     const fwd = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
     const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
 
-    let moveF = -joyVec.y;
-    let moveR = joyVec.x;
+    let moveF = Math.abs(joyVec.y) > 0.12 ? -joyVec.y : 0;
+    let moveR = Math.abs(joyVec.x) > 0.12 ? joyVec.x : 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) moveF += 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) moveF -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) moveR += 1;
@@ -212,8 +213,7 @@ export function createCameraController(camera, domElement, onTap) {
     let mx = 0;
     let mz = 0;
 
-    if (Math.hypot(moveF, moveR) > 0.05) {
-      // Manual WASD / Joystick cancels tap-to-walk
+    if (Math.hypot(moveF, moveR) > 0.12) {
       walkTarget = null;
       const len = Math.hypot(moveF, moveR);
       mx = ((fwd.x * moveF + right.x * moveR) / len) * speed;
@@ -222,7 +222,7 @@ export function createCameraController(camera, domElement, onTap) {
       const dx = walkTarget.x - ghostPos.x;
       const dz = walkTarget.z - ghostPos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 0.25) {
+      if (dist < 0.32) {
         walkTarget = null;
       } else {
         const step = Math.min(dist, speed);
@@ -231,16 +231,22 @@ export function createCameraController(camera, domElement, onTap) {
       }
     }
 
-    if (Math.hypot(mx, mz) > 0.0001) {
+    const intended = Math.hypot(mx, mz);
+    if (intended > 0.001) {
       const beforeX = ghostPos.x;
       const beforeZ = ghostPos.z;
       moveWithCollisions(mx, mz);
-      facingYaw = Math.atan2(mx, mz);
-      // Cancel tap-to-walk if blocked by a wall
-      if (walkTarget && Math.hypot(ghostPos.x - beforeX, ghostPos.z - beforeZ) < 0.005) {
+      const actual = Math.hypot(ghostPos.x - beforeX, ghostPos.z - beforeZ);
+      if (actual > 0.004) {
+        facingYaw = Math.atan2(ghostPos.x - beforeX, ghostPos.z - beforeZ);
+      }
+      // Cancel tap-to-walk immediately if blocked so we never vibrate against a collider
+      if (walkTarget && actual < intended * 0.3) {
         walkTarget = null;
       }
     }
+
+    smoothPos.lerp(ghostPos, Math.min(1, dt * 14));
 
     // Smoothly climb the Lobby Grand Staircase between Floor 1 and Floor 2
     if (ghostPos.x > -6.3 && ghostPos.x < -4.0 && ghostPos.z >= 1.6 && ghostPos.z <= 6.4) {
@@ -277,6 +283,7 @@ export function createCameraController(camera, domElement, onTap) {
     },
     resetView: () => {
       ghostPos.set(0, 1.15, 4.2);
+      smoothPos.copy(ghostPos);
       camYaw = 0;
       facingYaw = Math.PI;
       camZoom = 7.2;

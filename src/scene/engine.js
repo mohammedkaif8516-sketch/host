@@ -666,12 +666,13 @@ export function createSceneEngine(canvas, floatingLayer, store, { onSelect, onCl
     );
     ghostAvatar.rotation.y = gState.yaw;
 
-    // Articulated limb swing when moving
-    const swing = movedSpeed > 0.25 ? Math.sin(animClock * 9) * 0.5 : 0;
-    pLegL.rotation.x = swing;
-    pLegR.rotation.x = -swing;
-    pArmL.rotation.x = -swing * 0.7;
-    pArmR.rotation.x = swing * 0.7;
+    // SMOOTH_LIMB_NO_TWITCH: Smoothly ease limb swing so standing still never twitches
+    const targetSwing = movedSpeed > 0.6 ? Math.sin(animClock * 8.5) * 0.45 : 0;
+    const damp = Math.min(1, dt * 12);
+    pLegL.rotation.x += (targetSwing - pLegL.rotation.x) * damp;
+    pLegR.rotation.x += (-targetSwing - pLegR.rotation.x) * damp;
+    pArmL.rotation.x += (-targetSwing * 0.65 - pArmL.rotation.x) * damp;
+    pArmR.rotation.x += (targetSwing * 0.65 - pArmR.rotation.x) * damp;
 
     // Proximity-based object prompt: automatically highlights the nearest drawer, cupboard, phone, TV, light, or tap
     focusedObject = null;
